@@ -637,12 +637,16 @@ jobs:
             job: simplecov-compat
             successor: RSpec (SimpleCov 1.3, Ruby 3.4.13)
     steps:
+      # The step below makes no request; Harden-Runner blocks nothing unless the list names an
+      # endpoint.
       - name: Harden the runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c  # v2.23.0
         with:
           egress-policy: block
           disable-telemetry: true
           disable-sudo-and-containers: true
+          allowed-endpoints: >-
+            github.com:443
       # The result is that of the whole job (every entry of its matrix), the only one a job can
       # read of another.
       - name: Require the job that reports the successor of this name to have passed
