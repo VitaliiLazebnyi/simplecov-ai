@@ -22,6 +22,8 @@ mkdir -p tmp
 # The images CI pins (by digest) in its workflows.
 semgrep_image=$(sed -n 's/^ *SEMGREP_IMAGE: //p' .github/workflows/security.yml)
 ruby27_image=$(sed -n 's/^ *RUBY27_IMAGE: //p' .github/workflows/ci.yml)
+ruby30_image=$(sed -n 's/^ *RUBY30_IMAGE: //p' .github/workflows/ci.yml)
+ruby31_image=$(sed -n 's/^ *RUBY31_IMAGE: //p' .github/workflows/ci.yml)
 
 log=$(mktemp)
 trap 'rm -f "${log}"' EXIT
@@ -86,15 +88,20 @@ step docker run --rm --volume "${PWD}:/src" --workdir /src "${semgrep_image}" se
 if [[ "${fast}" == false ]]; then
   # The suite on every other Ruby and engine of the CI matrix, and mutation testing on the Ruby
   # it is held at (script/outdated_holds.yml), each in its official image (bin/check-ruby).
-  for gemfile in Gemfile gemfiles/simplecov_0.18.gemfile; do
+  for gemfile in Gemfile gemfiles/simplecov_0.18.gemfile gemfiles/minimum.gemfile; do
     step env BUNDLE_GEMFILE="${gemfile}" bin/check-ruby "${ruby27_image}" \
       'script/check_ruby.sh 2.7.8 && bundle exec rspec'
   done
+  step bin/check-ruby "${ruby30_image}" 'script/check_ruby.sh 3.0.7 && bundle exec rspec'
+  step bin/check-ruby "${ruby31_image}" 'script/check_ruby.sh 3.1.7 && bundle exec rspec'
   for ruby in 3.2 3.3 3.4; do
     step bin/check-ruby "${ruby}"
   done
   for gemfile in gemfiles/simplecov_*.gemfile; do
     step env BUNDLE_GEMFILE="${gemfile}" bin/check-ruby 3.4
+  done
+  for ruby in 3.3 4.0; do
+    step env BUNDLE_GEMFILE=gemfiles/minimum.gemfile bin/check-ruby "${ruby}"
   done
   step bundle exec rake check:jruby check:truffleruby
   step bin/check-ruby 3.3.13 'bundle exec rake mutant'

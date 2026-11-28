@@ -22,9 +22,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`VERSION`, the `Configuration::DEFAULT_*` defaults and `Configuration::VALID_GRANULARITIES`,
   `Constants::PERFECT_COVERAGE_PERCENT`, the report templates) stay public; the implementation
   details of the resolver and the report builder are now `private_constant`.
+- **Dependency floors that hold.** The runtime dependencies now start at the lowest releases the
+  gem works with: `parser >= 3.2.2.3` (the first release that declares `racc`; an older one fails
+  at `require 'parser'` under Bundler on Ruby >= 3.3) and `sorbet-runtime >= 0.5.5845` (older
+  releases fail to load on Ruby >= 3.0 or reject the gem's own signatures). The previous floors,
+  `parser >= 3.1.0` and `sorbet-runtime >= 0.5`, could be resolved but not run. `simplecov` now
+  starts at `0.18.3` instead of `0.18`: `0.18.0`–`0.18.2` return a source as raw bytes, so a file
+  with a non-UTF-8 `# encoding:` comment could not be reported. CI runs the suite on a bundle
+  pinned to the three floors (`gemfiles/minimum.gemfile`) on Ruby 2.7, 3.3 and 4.0.
+- **Ruby 3.0 and 3.1 are tested.** Both were inside the supported range but in no CI job; the
+  suite now runs on them as well.
+- **`def obj.name` is named after `obj`.** A singleton method defined on a local or instance
+  variable is reported as `obj.name` / `@ivar.name`, like the methods of `class << obj`; it used
+  to be attributed to the enclosing class (`Holder.name`).
+- **The gemspec has no side effects.** Evaluating it no longer redefines
+  `Gem.default_key_path` / `Gem.default_cert_path` for the whole process (Bundler evaluates it for
+  a `git:` or `path:` dependency), and `openssl` is only required for a signed build. `rake build`
+  keeps an unsigned build unsigned on a machine with a `~/.gem` signing key by running `gem build`
+  with an empty home directory.
+
+### Fixed
+
+- **A deeply nested expression no longer fails a passing test run.** A file holding an expression
+  nested deeper than the stack allows (a generated `a + b + c ...` chain of a few thousand terms)
+  raised `SystemStackError` out of SimpleCov's `at_exit` hook: the run exited 1 and no report was
+  written. Such a file is now listed with its raw line numbers under the `AST Parsing Failed`
+  notice, and any other failure of the report itself is printed on STDERR as
+  `AI coverage digest could not be generated (<error class>: <message>)` instead of being raised.
+- **One oversized node no longer empties the report.** When the first node of the lowest-coverage
+  file was larger than `max_file_size_kb` (a never-loaded file whose code sits in one block or
+  method), nothing at all was listed and the truncation notice pointed at deficits "above" that
+  were not there. A node that does not fit is now cut to its heading and the deficits that fit,
+  closed by `**Truncated:** N more item(s) of this node omitted (size limit).`
+- **Line endings can no longer break out of a code span.** A newline in a
+  `define_method("...")` name or in a file name, or a bare carriage return in a source line, ended
+  the list item and let the rest be read as Markdown blocks (a heading, a task item). Every run of
+  line feeds and carriage returns inside a quoted value is now shown as one space.
+- **Branch snippets of non-UTF-8 sources.** Ruby records branch columns as byte offsets into the
+  stored file, so in a file with another `# encoding:` every non-ASCII character before a branch
+  shifted the quoted arm (`s : :no` instead of `:no_way`). A branch on a line whose stored bytes
+  differ from the UTF-8 text now quotes its whole line.
+- **Definitions rooted at the top level.** `class ::Foo`, `module ::Foo::Bar` and
+  `::Foo = Struct.new do ... end` written inside a namespace are named `Foo`, not
+  `Namespace::Foo`.
 
 ### Development
 
+- The release job no longer installs the development bundle next to the signing key and the
+  RubyGems OIDC token, refuses a tag whose commit is not on `main`, and can be re-run after a
+  partial failure: a version already on RubyGems is not pushed again (the published gem becomes
+  the release asset) and an existing GitHub release is kept.
 - The strictest settings of every tool, on every file type: RuboCop with every cop of RuboCop and
   its plugins enabled (`EnabledByDefault`, plus `rubocop-yard`), each cop that stays off documented
   with what it contradicts; every Ruby command run with `-w -W:deprecated -W:performance`;

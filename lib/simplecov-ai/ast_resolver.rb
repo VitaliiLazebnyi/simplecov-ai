@@ -44,7 +44,10 @@ module SimpleCov
         end
 
         # {resolve} for the formatter, which degrades a file it cannot resolve to its raw line
-        # numbers instead of failing the report.
+        # numbers instead of failing the report. An expression nested deeper than the stack
+        # allows (a generated `a + b + c ...` chain of thousands of terms) overflows the parser's
+        # or {#traverse}'s recursion with a `SystemStackError` - an `Exception` a `StandardError`
+        # rescue lets through - and counts as a file that cannot be parsed.
         #
         # @param file_path [String] The absolute path to the Ruby script to parse.
         # @return [Array<SemanticNode>, nil] The nodes, or nil when the file cannot be read or
@@ -52,7 +55,7 @@ module SimpleCov
         sig { params(file_path: String).returns(T.nilable(T::Array[SemanticNode])) }
         def self.try_resolve(file_path)
           resolve(file_path)
-        rescue StandardError
+        rescue StandardError, SystemStackError
           nil
         end
 

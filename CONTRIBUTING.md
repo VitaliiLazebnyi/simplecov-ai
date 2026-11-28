@@ -14,7 +14,7 @@ git config core.hooksPath .githooks    # optional: run the fast gates before eve
 script/check                           # every gate CI runs, see below
 ```
 
-The gem supports Ruby `>= 2.7` and SimpleCov `>= 0.18, < 2.0`. Development happens on the Ruby
+The gem supports Ruby `>= 2.7` and SimpleCov `>= 0.18.3, < 2.0`. Development happens on the Ruby
 in `.ruby-version` (the newest Ruby release); the development tooling installs on MRI >= 3.3 on
 Linux and macOS only (see the `Gemfile`), while every other Ruby, engine and platform installs
 the test bundle (`gemfiles/test.gemfile`).
@@ -57,7 +57,9 @@ every other warning fails.
   specs are held to RuboCop with `rubocop-rspec` instead.
 - `rake audit`: bundler-audit, no locked gem with a known vulnerability.
 - `rake build`: `gem build --strict`, then the gem is installed into a clean `GEM_HOME` and
-  required with `ruby -w`.
+  required with `ruby -w`. The build runs with an empty home directory, so it stays unsigned on a
+  machine with a `~/.gem/gem-private_key.pem` (RubyGems signs every `gem build` with that key;
+  the gemspec itself changes nothing in RubyGems). A signed build sets `SIMPLECOV_AI_SIGN`.
 
 Also enforced on every pull request and every push to `main`:
 
@@ -78,10 +80,12 @@ Also enforced on every pull request and every push to `main`:
   The only exceptions are the holds in
   `script/outdated_holds.yml`, each with the upstream constraint that blocks it. Dependabot
   proposes updates for every ecosystem (`.github/dependabot.yml`).
-- **Test matrix**: MRI 2.7, 3.2, 3.3, 3.4 and 4.0 (newest patch release each, each resolving its
-  own test bundle; Ruby 2.7 in its official Docker image, as `ruby/setup-ruby` has no 2.7 build
-  for the current runner image), the lockfile bundle, Windows, JRuby and TruffleRuby, and every
-  SimpleCov line from 0.18 to 1.3 (`gemfiles/`).
+- **Test matrix**: MRI 2.7, 3.0, 3.1, 3.2, 3.3, 3.4 and 4.0 (newest patch release each, each
+  resolving its own test bundle; Ruby 2.7, 3.0 and 3.1 in their official Docker images, as
+  `ruby/setup-ruby` documents builds for the current runner image of Ruby 3.2 and newer only),
+  the lockfile bundle, Windows, JRuby and TruffleRuby, every SimpleCov line from 0.18 to 1.3
+  (`gemfiles/`), and the dependency floors: every runtime dependency at the lowest version the
+  gemspec allows (`gemfiles/minimum.gemfile`) on Ruby 2.7, 3.3 and the lockfile Ruby.
 - **Every other file type**: rumdl with every markdownlint rule and rumdl's own, the optional ones
   included (`.rumdl.toml`), yamllint in strict mode with every rule but key-ordering
   (`.yamllint.yml`), ShellCheck with every optional check at the style level (`.shellcheckrc`)
@@ -151,6 +155,12 @@ dependency review (GitHub services) and the Windows job.
   user's bundle would.
 - `gemfiles/simplecov_<line>.gemfile` pin each supported SimpleCov release line
   (`BUNDLE_GEMFILE=gemfiles/simplecov_0.22.gemfile bundle exec rspec`).
+- `gemfiles/minimum.gemfile` pins `parser`, `simplecov` and `sorbet-runtime` to the lower bounds
+  of the gemspec (`BUNDLE_GEMFILE=gemfiles/minimum.gemfile bundle exec rspec`). When you change
+  a lower bound, change the pin with it (`spec/quality/gemspec_audit_spec.rb` compares them) and
+  let the suite on that bundle prove the new floor. Prism's translation layer does not load
+  beside the lowest `parser`, so the examples that need the real one are skipped on this bundle
+  and their stubbed counterparts keep the coverage gate at 100%.
 
 ## Verifying on other Ruby versions and engines
 

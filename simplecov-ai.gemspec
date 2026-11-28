@@ -2,8 +2,6 @@
 # typed: strict
 # frozen_string_literal: true
 
-require 'openssl'
-
 Gem::Specification.new do |spec|
   spec.name = 'simplecov-ai'
   # Read from lib/simplecov-ai/version.rb without loading the gem. The whole expression is the
@@ -33,20 +31,14 @@ Gem::Specification.new do |spec|
   # Code signing is opt-in: set SIMPLECOV_AI_SIGN to any non-empty value (the release workflow
   # always does, and fails when the GEM_PRIVATE_KEY secret is missing). When enabled, the private key must
   # exist and must match the public certificate, otherwise the build aborts with a clear error
-  # instead of producing a gem carrying a broken signature. When unset, the gem builds unsigned.
-  if ENV['SIMPLECOV_AI_SIGN'].to_s.empty?
-    # RubyGems signs with ~/.gem/gem-private_key.pem whenever that file exists, even though the
-    # gemspec asked for nothing, and crashes or signs wrongly when that key belongs to a different
-    # certificate. Point its default lookups at paths that cannot exist so that "unsigned" holds
-    # on every machine, whatever lives in ~/.gem. The path is made absolute because `__dir__` is
-    # `.` when the file is loaded as `Gem::Specification.load('simplecov-ai.gemspec')`.
-    signing_disabled = File.expand_path('certs/signing-disabled', __dir__)
-    %i[default_key_path default_cert_path].each do |lookup|
-      # Removed before being redefined so `ruby -w` does not report a method redefinition.
-      Gem.singleton_class.__send__(:remove_method, lookup) if Gem.singleton_class.method_defined?(lookup)
-      Gem.define_singleton_method(lookup) { signing_disabled }
-    end
-  else
+  # instead of producing a gem carrying a broken signature. When unset, the gemspec asks for no
+  # signature and changes nothing in the process that evaluates it (Bundler for a `git:` or
+  # `path:` dependency, Dependabot, `Gem::Specification.load`). RubyGems itself still signs any
+  # `gem build` with ~/.gem/gem-private_key.pem when that file exists, so an unsigned build on
+  # every machine is `rake build`, which runs the command with an empty home directory.
+  unless ENV['SIMPLECOV_AI_SIGN'].to_s.empty?
+    require 'openssl'
+
     cert_path = File.expand_path('certs/simplecov-ai-public_cert.pem', __dir__)
     private_key_path = File.expand_path('~/.gem/gem-private_key.pem')
     unless File.file?(private_key_path)
@@ -74,13 +66,23 @@ Gem::Specification.new do |spec|
 
   # Core execution footprint dependencies. `parser` is capped below 4 for the same reason as the
   # `simplecov < 2.0` ceiling below: the grammar table in lib/simplecov-ai/ast_resolver/parser_backend.rb
-  # and the overlay in sorbet/rbi/parser.rbi only know the 3.x line.
-  spec.add_dependency('parser', '>= 3.1.0', '< 4')
-  spec.add_dependency('sorbet-runtime', '>= 0.5', '< 0.7')
+  # and the overlay in sorbet/rbi/parser.rbi only know the 3.x line. Its floor is the first release
+  # that declares `racc` as a runtime dependency: an older one fails at `require 'parser'` under
+  # Bundler on Ruby >= 3.3, where racc is no longer a default gem.
+  spec.add_dependency('parser', '>= 3.2.2.3', '< 4')
+  # The floor is the first release whose signature checks accept the gem's own signatures (an
+  # older one rejects the header's `T::Hash[Symbol, String]` return value, or fails to load on
+  # Ruby >= 3.0).
+  spec.add_dependency('sorbet-runtime', '>= 0.5.5845', '< 0.7')
 
-  # SimpleCov floor per SCAI-REQ-016; upper-bounded below 2.0 because branch enrichment depends
-  # on the internal branch-descriptor layout, which is only verified across the 0.18 to 1.x line.
-  spec.add_dependency('simplecov', '>= 0.18', '< 2.0')
+  # SimpleCov floor per SCAI-REQ-016: 0.18 introduced branch coverage, and 0.18.3 is the first
+  # release that reads a source in the encoding its magic comment declares (an older one hands
+  # back raw bytes, which cannot be rendered for a non-UTF-8 source). Upper-bounded below 2.0
+  # because branch enrichment depends on the internal branch-descriptor layout, which is only
+  # verified across the 0.18 to 1.x line.
+  #
+  # The three floors are pinned in gemfiles/minimum.gemfile, which CI runs the suite on.
+  spec.add_dependency('simplecov', '>= 0.18.3', '< 2.0')
 
   # Gem files: glob relative to the gemspec directory (not the process CWD) and include only
   # regular files so directory entries are never packaged.

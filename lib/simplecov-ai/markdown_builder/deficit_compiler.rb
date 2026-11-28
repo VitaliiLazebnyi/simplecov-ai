@@ -96,7 +96,9 @@ module SimpleCov
           sig { params(file: SimpleCov::SourceFile).returns(T::Array[String]) }
           def render_file(file)
             DecodeGuard.render do
-              DeficitFormatter.new(@config, SourceLines.of(file), BranchEnricher.enrich(file))
+              source_lines = SourceLines.of(file)
+              branch_columns = SourceLines.byte_exact_columns(file, source_lines, BranchEnricher.enrich(file))
+              DeficitFormatter.new(@config, source_lines, branch_columns)
                 .render(file, @builder.try_resolve_ast(file.filename), method_deficits_of(file))
             end
           end

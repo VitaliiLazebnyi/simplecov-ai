@@ -128,9 +128,20 @@ jobs:
           bundler-cache: false
       - name: Check the Ruby version
         run: script/check_ruby.sh
-      - run: bundle install --jobs 4 --retry 3
+      # No `bundle install` here: this job only runs RubyGems and gh, and the verify job has run
+      # every gate. Nothing a development dependency could execute at install time gets to run
+      # next to the signing key and the RubyGems OIDC token.
       - name: Turn on every Ruby warning for the remaining steps
         run: echo "RUBYOPT=$(ruby script/rubyopt.rb)" >> "${GITHUB_ENV}"
+
+      # A release is cut from main: a vX.Y.Z tag pushed on any other commit is refused. The
+      # checkout above fetched every branch (fetch-depth: 0).
+      - name: Require the tagged commit to be on main
+        run: |
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" origin/main; then
+            echo "::error::The tagged commit ${GITHUB_SHA} is not an ancestor of origin/main." >&2
+            exit 1
+          fi
 
       # The tag must be vX.Y.Z and match the committed version.rb; CHANGELOG.md must document it.
       - name: Validate the tag against version.rb and CHANGELOG.md
@@ -185,12 +196,29 @@ jobs:
 
       - uses: rubygems/configure-rubygems-credentials@dc5a8d8553e6ee01fc26761a49e99e733d17954a  # v2.1.0
 
-      # Publish to RubyGems first so a failed push does not leave an orphaned GitHub release.
-      - run: gem push "simplecov-ai-${VERSION}.gem"
+      # Publish to RubyGems first so a failed push does not leave an orphaned GitHub release. A
+      # re-run after a failure further down finds the version already published (RubyGems never
+      # accepts a version twice): the push is skipped and the published gem, not the one rebuilt
+      # by this attempt, becomes the release asset.
+      - name: Publish to RubyGems, unless an earlier attempt already did
+        run: |
+          gem_file="simplecov-ai-${VERSION}.gem"
+          published_dir="$(mktemp -d)"
+          (cd "${published_dir}" && gem fetch simplecov-ai --version "${VERSION}") || true
+          if [[ -f "${published_dir}/${gem_file}" ]]; then
+            echo "::notice::simplecov-ai ${VERSION} is already on RubyGems; attaching the published gem to the release."
+            cp "${published_dir}/${gem_file}" "${gem_file}"
+          else
+            gem push "${gem_file}"
+          fi
 
-      - name: Create the GitHub release
+      - name: Create the GitHub release, unless an earlier attempt already did
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >-
-          gh release create "${GITHUB_REF_NAME}" "simplecov-ai-${VERSION}.gem"
-          --title "${GITHUB_REF_NAME}" --generate-notes
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" > /dev/null 2>&1; then
+            echo "::notice::The GitHub release ${GITHUB_REF_NAME} already exists."
+          else
+            gh release create "${GITHUB_REF_NAME}" "simplecov-ai-${VERSION}.gem" \
+              --title "${GITHUB_REF_NAME}" --generate-notes
+          fi

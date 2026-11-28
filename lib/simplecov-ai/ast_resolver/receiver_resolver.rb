@@ -6,9 +6,9 @@ module SimpleCov
   module Formatter
     class AIFormatter
       class ASTResolver
-        # Resolves the receiver expressions that name scopes: constant paths (`Foo::Bar`), the
-        # object a `class << receiver` singleton class opens on, and the target of a
-        # `def receiver.method` singleton definition.
+        # Resolves the receiver expressions that name scopes: constant paths (`Foo::Bar`, and
+        # whether they are rooted at the top level), the object a `class << receiver` singleton
+        # class opens on, and the target of a `def receiver.method` singleton definition.
         module ReceiverResolver
           extend T::Sig
 
@@ -44,17 +44,32 @@ module SimpleCov
             end
           end
 
+          # Whether a constant path is rooted at the top level (`::Foo`, `::Foo::Bar`), i.e. names
+          # the same constant whatever namespace encloses it.
+          #
+          # @param node [Parser::AST::Node, nil] The scope of a definition: a `:const` path, the
+          #   `:cbase` of `::Foo = ...`, or nothing at all.
+          # @return [Boolean] Whether the path starts with `::`.
+          sig { params(node: T.nilable(Parser::AST::Node)).returns(T::Boolean) }
+          def self.rooted?(node)
+            return false unless node
+
+            type = node.type
+            type == :cbase || (type == :const && rooted?(NodeChildren.node_at(node, 0)))
+          end
+
           # Determines the receiver a `def receiver.method` singleton definition targets: the
-          # explicit constant path for a foreign receiver such as `def String.shout`, otherwise
-          # the enclosing context - for `self` and for any non-constant expression (`def obj.foo`).
+          # receiver's own name when its source text identifies the object, as for
+          # `class << receiver` ({singleton_class_name}) - `String` for `def String.shout`, `obj`
+          # for `def obj.assist` - otherwise the enclosing context: for `self` and for any other
+          # expression.
           #
           # @param receiver [Parser::AST::Node] The receiver node of a `:defs` node.
           # @param context [String] The enclosing lexical context.
           # @return [String] The name the singleton method is attributed to.
           sig { params(receiver: Parser::AST::Node, context: String).returns(String) }
           def self.singleton_method_receiver(receiver, context)
-            const = const_name(receiver)
-            const.empty? ? context : const
+            singleton_class_name(receiver) || context
           end
         end
       end

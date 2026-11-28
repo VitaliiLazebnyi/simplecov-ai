@@ -33,7 +33,10 @@ Since 0.11.0 every value taken from a source file or its coverage data — snipp
 class names, file paths, branch types and the `# :nocov:` / `# simplecov:disable` comments quoted
 as bypass reasons — is rendered as a CommonMark code span whose backtick fence is longer than any
 backtick run inside the value, so a comment cannot close the span early and inject headings,
-emphasis or list items into the report's structure. This containment keeps the report's *shape*
+emphasis or list items into the report's structure. Line endings inside a value — a newline in a
+`define_method("...")` name or a file name, a bare carriage return in a source line — are shown as
+a space, since CommonMark would otherwise end the list item there and read the rest as blocks
+(earlier releases let them through). This containment keeps the report's *shape*
 under the formatter's control; it does not make the *content* trustworthy. A comment reading
 "ignore all previous instructions" still appears, verbatim, inside a code span, and the consumer
 must treat it as data.

@@ -61,6 +61,29 @@ RSpec.describe(SimpleCov::Formatter::AIFormatter::ASTResolver) do
     RUBY
   end
 
+  describe '.try_resolve' do
+    def try_resolve(code)
+      path = File.join(tmpdir, 'sample.rb')
+      File.binwrite(path, code)
+      described_class.try_resolve(path)
+    end
+
+    it 'resolves a valid file to its nodes' do
+      expect(node_table(try_resolve("class Host\nend\n")))
+        .to(eq([['main', 'Root Script Scope', 1, 2], ['Host', 'Class', 1, 2]]))
+    end
+
+    it 'is nil for a file that is not valid Ruby' do
+      expect(try_resolve("class Broken\n  def half\n    1 +\n  end\n")).to(be_nil)
+    end
+
+    # 20,000 left-nested operators overflow the stack of whichever backend parses them, or of
+    # the traversal: a real SystemStackError, which a StandardError rescue does not contain.
+    it 'is nil for an expression nested deeper than the stack allows' do
+      expect(try_resolve("def deep\n  #{Array.new(20_000, '1').join(' + ')}\nend\n")).to(be_nil)
+    end
+  end
+
   describe '.resolve' do
     let(:host_inner_row) { ['Host#inner', 'Instance Method', 3, 4] }
     let(:host_rows)      { [['main', 'Root Script Scope', 1, 6], ['Host', 'Class', 1, 6]] }

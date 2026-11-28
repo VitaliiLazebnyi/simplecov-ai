@@ -29,6 +29,14 @@ RSpec.describe(SimpleCov::Formatter::AIFormatter::MarkdownBuilder::ReportBudget)
     expect([admissions, buffer.string.bytesize]).to(eq([[true, false], admissible_bytes(0)]))
   end
 
+  it 'reports the bytes still admissible, below zero once unbudgeted writes have used the reserve' do
+    readings = [budget.remaining_bytes]
+    budget.admit('x' * 100)
+    readings << budget.remaining_bytes
+    budget.write('h' * admissible_bytes(0))
+    expect(readings << budget.remaining_bytes).to(eq([admissible_bytes(0), admissible_bytes(0) - 100, -100]))
+  end
+
   it 'scales the ceiling with the configured limit' do
     two_kb = described_class.new(StringIO.new, 2, 0)
     fragment = 'x' * (admissible_bytes(0) + 1000)

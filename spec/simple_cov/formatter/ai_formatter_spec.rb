@@ -215,6 +215,27 @@ RSpec.describe(SimpleCov::Formatter::AIFormatter, mutant_expression: MutantScope
       end
     end
 
+    # A left-nested chain of thousands of operators overflows the recursion of the parser backend
+    # or of the resolver: a real SystemStackError, which is an Exception, not a StandardError.
+    context 'when a deficit file nests an expression deeper than the stack allows' do
+      let(:deep_path) do
+        chain = Array.new(20_000, '1').join(' + ')
+        write_source(tmpdir, 'deep.rb', "def deep\n  #{chain}\nend\n\ndef missed\n  :missed\nend\n")
+      end
+
+      it 'degrades that file to raw line numbers under a parse-failure notice' do
+        digest = format_and_read(result_for(deep_path => { 'lines' => [1, 1, nil, nil, 1, 0, nil] }))
+        expect(digest).to(eq(expected_header('FAILED', '75.0%', '100.0%') + <<~MARKDOWN))
+          ## Coverage Deficits
+
+          ### `deep.rb`
+            - **ERROR:** AST Parsing Failed. Showing raw line numbers instead.
+            - **Line Deficit:** [L6] `:missed`
+
+        MARKDOWN
+      end
+    end
+
     context 'with a branch SimpleCov recorded beyond the end of the file (a file that shrank)' do
       let(:stale_result) do
         stale_arm = { multiline_branch_descriptor(:then, 1, 99, 100) => 0 }
@@ -402,6 +423,30 @@ RSpec.describe(SimpleCov::Formatter::AIFormatter, mutant_expression: MutantScope
         expect(capture_streams { formatter.format(calc_result) })
           .to(eq(['', "AI coverage digest could not be written to #{report_path} (closed stream)\n"]))
       end
+    end
+  end
+
+  # The last resort behind the file-level guards: whatever else fails while the digest is built
+  # or delivered is reported, never raised into SimpleCov's at_exit hook.
+  describe 'a failure no file-level guard contains' do
+    let(:builder_class) { described_class::MarkdownBuilder }
+
+    it 'reports a stack overflow on STDERR, prints nothing on STDOUT and does not raise' do
+      allow(builder_class).to(receive(:new).and_raise(SystemStackError, 'stack level too deep'))
+      expect(capture_streams { formatter.format(calc_result) })
+        .to(eq(['', "AI coverage digest could not be generated (SystemStackError: stack level too deep)\n"]))
+    end
+
+    it 'reports any other error of the report the same way' do
+      allow(builder_class).to(receive(:new).and_raise(Encoding::CompatibilityError, 'incompatible encodings'))
+      expected = "AI coverage digest could not be generated (Encoding::CompatibilityError: incompatible encodings)\n"
+      expect(capture_streams { formatter.format(calc_result) }).to(eq(['', expected]))
+    end
+
+    it 'lets an interrupt through' do
+      allow(builder_class).to(receive(:new).and_raise(Interrupt))
+      expect { formatter.format(calc_result) }
+        .to(raise_error(Interrupt))
     end
   end
 

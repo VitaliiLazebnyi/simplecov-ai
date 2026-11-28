@@ -10,8 +10,9 @@ module SimpleCov
         # {#admit}, which only writes a fragment when it still fits below the ceiling minus the
         # room reserved for the closing truncation notice, so the finished file never exceeds
         # `max_file_size_kb`. Fragments are admitted whole: one that does not fit is dropped and
-        # reported back to the caller, which then closes its section. The notice itself is
-        # written through {#write_notice} once every section has reported what it left out.
+        # reported back to the caller, which then writes as much of it as {#remaining_bytes}
+        # allows and closes its section. The notice itself is written through {#write_notice}
+        # once every section has reported what it left out.
         class ReportBudget
           extend T::Sig
 
@@ -52,9 +53,16 @@ module SimpleCov
           # @return [Boolean] Whether the fragment was written.
           sig { params(fragment: String).returns(T::Boolean) }
           def admit(fragment)
-            fits = @buffer.string.bytesize + fragment.bytesize <= @admissible_bytes
+            fits = fragment.bytesize <= remaining_bytes
             write(fragment) if fits
             fits
+          end
+
+          # @return [Integer] The bytes {#admit} still has room for; negative once the separators
+          #   written outside the admission check have used part of the reserve.
+          sig { returns(Integer) }
+          def remaining_bytes
+            @admissible_bytes - @buffer.string.bytesize
           end
 
           # Appends a fragment regardless of the budget: the header and the paragraph separators
