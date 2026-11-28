@@ -39,11 +39,11 @@ RSpec.describe(SimpleCov::Formatter::AIFormatter::FailureNotice) do
     end
 
     # JRuby raises a JVM stack overflow as its proxy of java.lang.StackOverflowError, which is no
-    # Ruby Exception: it is described by its class and its text.
+    # Ruby Exception: such an object is described by its class and its text. (A Symbol stands in
+    # for it: no Exception either, and no String, which the message has to be made into.)
     it 'describes an error that is no Ruby Exception by its class and text, without a backtrace' do
-      java_error = stub_const('JavaStackOverflowError', Class.new(String))
-      expect(described_class.message(java_error.new('java.lang.StackOverflowError')))
-        .to(eq('AI coverage digest could not be generated (JavaStackOverflowError: java.lang.StackOverflowError)'))
+      expect(described_class.message(:'java.lang.StackOverflowError'))
+        .to(eq('AI coverage digest could not be generated (Symbol: java.lang.StackOverflowError)'))
     end
   end
 

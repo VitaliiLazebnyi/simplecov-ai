@@ -30,6 +30,12 @@ module SimpleCov
         # lexical scope it sits in.
         Visit = T.type_alias { [Parser::AST::Node, String, MethodKind] }
         private_constant(:Visit)
+        # The nodes {#traverse} still has to visit, the next one last.
+        Pending = T.type_alias { T::Array[Visit] }
+        private_constant(:Pending)
+        # The semantic nodes {#traverse} found, in pre-order.
+        Found = T.type_alias { T::Array[SemanticNode] }
+        private_constant(:Found)
 
         # Orchestrates the initial mapping algorithm on a target file to extract structural
         # metadata. The first node is always the synthetic root scope (`main`) spanning the
@@ -81,7 +87,7 @@ module SimpleCov
 
         sig { void }
         def initialize
-          @pending = T.let([], T::Array[Visit])
+          @pending = T.let([], Pending)
         end
 
         # Walks an abstract node hierarchy in pre-order, building SemanticNodes mappings around
@@ -99,8 +105,8 @@ module SimpleCov
           params(node: T.nilable(Parser::AST::Node), context: String, kind: MethodKind).returns(T::Array[SemanticNode])
         end
         def traverse(node, context = '', kind: MethodKind::INSTANCE)
-          @pending.push([node, context, kind]) if node
-          found = T.let([], T::Array[SemanticNode])
+          @pending = [[node, context, kind]] if node
+          found = T.let([], Found)
           while (visit = @pending.pop)
             found.concat(expand(*visit))
           end

@@ -55,7 +55,7 @@ module SimpleCov
         #   usual title, an `ERROR` status, the time and a notice, and no coverage figure.
         sig { returns(String) }
         def self.stub
-          Kernel.format(STUB, time: Time.now.iso8601)
+          format(STUB, time: Time.now.iso8601)
         end
 
         # @param error [Object] What was rescued.
@@ -64,7 +64,7 @@ module SimpleCov
         # @return [String] The summary line followed by the listed backtrace.
         sig { params(error: Object, message: String, backtrace: T::Array[String]).returns(String) }
         def self.describe(error, message, backtrace)
-          summary = Kernel.format(SUMMARY, error_class: error.class, message: message)
+          summary = format(SUMMARY, error_class: error.class, message: message)
           [summary, *listed(backtrace).map { |frame| "#{FRAME_INDENT}#{frame}" }].join("\n")
         end
 
@@ -75,7 +75,7 @@ module SimpleCov
         def self.listed(backtrace)
           shown = backtrace.first(BACKTRACE_LIMIT)
           omitted = backtrace.size - shown.size
-          omitted.positive? ? shown + [Kernel.format(OMITTED_FRAMES, count: omitted)] : shown
+          omitted.positive? ? shown + [format(OMITTED_FRAMES, count: omitted)] : shown
         end
 
         private_class_method :describe, :listed

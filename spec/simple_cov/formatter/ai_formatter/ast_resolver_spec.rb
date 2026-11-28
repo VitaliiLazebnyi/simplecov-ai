@@ -77,14 +77,12 @@ RSpec.describe(SimpleCov::Formatter::AIFormatter::ASTResolver) do
       expect(try_resolve("class Broken\n  def half\n    1 +\n  end\n")).to(be_nil)
     end
 
-    # Whether the parser backend of this run gets through the source: Prism's translation layer
-    # recurses once per nesting level and overflows the stack on a chain of 20,000 operators,
-    # while the `parser` gem's own grammars do not recurse.
-    def backend_parses?(code)
-      described_class::ParserBackend.parse(Parser::Source::Buffer.new('probe.rb', source: code))
-      true
-    rescue *SimpleCov::Formatter::AIFormatter::StackOverflow::ERRORS
-      false
+    # Whether the parser backend of this run gets through a chain of 20,000 operators: Prism's
+    # translation layer recurses once per nesting level and overflows the stack on it, while the
+    # `parser` gem's own grammars do not recurse. (Asked of the selected grammar instead of
+    # parsing the chain a second time: TruffleRuby does not always survive that overflow.)
+    def backend_parses_deep_nesting?
+      !described_class::ParserBackend::GRAMMAR.name.start_with?('Prism::')
     end
 
     # 20,000 left-nested operators: a tree as deep as the chain is long. Where the backend
@@ -94,7 +92,11 @@ RSpec.describe(SimpleCov::Formatter::AIFormatter::ASTResolver) do
     it 'resolves an expression nested deeper than the stack allows, or is nil when the backend cannot parse it' do
       code = "def deep\n  #{Array.new(20_000, '1').join(' + ')}\nend\n"
       resolved = [['main', 'Root Script Scope', 1, 3], ['Object#deep', 'Instance Method', 1, 3]]
-      expect(try_resolve(code)&.then { |nodes| node_table(nodes) }).to(eq(backend_parses?(code) ? resolved : nil))
+      expect(
+        try_resolve(code)&.then do |nodes|
+          node_table(nodes)
+        end
+      ).to(eq(backend_parses_deep_nesting? ? resolved : nil))
     end
 
     # (The grammar's constructor is stubbed, not ParserBackend.parse: replacing a method whose
@@ -128,6 +130,22 @@ RSpec.describe(SimpleCov::Formatter::AIFormatter::ASTResolver) do
 
     it 'is empty for an absent tree (an empty or comment-only source)' do
       expect(described_class.new.traverse(nil)).to(eq([]))
+    end
+
+    def parsed(source)
+      described_class::ParserBackend.parse(Parser::Source::Buffer.new('scope.rb', source: source))
+    end
+
+    it 'names the definitions of a tree after the context and the method kind it is given' do
+      resolver = described_class.new
+      singleton = described_class::MethodKind::SINGLETON
+      trees = [
+        resolver.traverse(parsed("def first\nend\ndef second\nend\n")),
+        resolver.traverse(parsed("def inner\nend\n"), 'Outer'),
+        resolver.traverse(parsed("def inner\nend\n"), 'Outer', kind: singleton)
+      ]
+      names = trees.map { |nodes| nodes.map(&:name) }
+      expect(names).to(eq([%w[Object#first Object#second], ['Outer#inner'], ['Outer.inner']]))
     end
   end
 

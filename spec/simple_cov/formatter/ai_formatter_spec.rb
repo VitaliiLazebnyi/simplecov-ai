@@ -223,11 +223,10 @@ RSpec.describe(SimpleCov::Formatter::AIFormatter, mutant_expression: MutantScope
       let(:deep_source) { "def deep\n  #{Array.new(20_000, '1').join(' + ')}\nend\n\ndef missed\n  :missed\nend\n" }
       let(:deep_path)   { write_source(tmpdir, 'deep.rb', deep_source)                                             }
 
+      # Asked of the selected grammar instead of parsing the chain a second time: TruffleRuby
+      # does not always survive that overflow.
       def backend_parses?
-        described_class::ASTResolver::ParserBackend.parse(Parser::Source::Buffer.new('probe.rb', source: deep_source))
-        true
-      rescue *described_class::StackOverflow::ERRORS
-        false
+        !described_class::ASTResolver::ParserBackend::GRAMMAR.name.start_with?('Prism::')
       end
 
       def expected_entry
