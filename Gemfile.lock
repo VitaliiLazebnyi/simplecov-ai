@@ -4,7 +4,7 @@ PATH
     simplecov-ai (0.11.0)
       parser (>= 3.2.2.3, < 4)
       simplecov (>= 0.18.3, < 2.0)
-      sorbet-runtime (>= 0.5.5845, < 0.7)
+      sorbet-runtime (>= 0.5.10499, < 0.7)
 
 GEM
   remote: https://rubygems.org/

@@ -31,4 +31,13 @@ module ReportExpectations
       "**Global Branch Coverage:** #{branch_label}\n#{method_line}" \
       "**Generated At:** #{FROZEN_ISO8601} (Local Timezone)\n"
   end
+
+  # The report written in place of a digest that could not be generated at {FROZEN_TIME}.
+  sig { returns(String) }
+  def expected_failure_notice
+    "# AI Coverage Digest\n**Status:** ERROR\n**Generated At:** #{FROZEN_ISO8601} (Local Timezone)\n\n" \
+      '**ERROR:** The coverage digest could not be generated for this run; the cause is on the STDERR of the ' \
+      'test run. This file reports no coverage: it replaces the digest of any earlier run, which is out of ' \
+      "date.\n"
+  end
 end

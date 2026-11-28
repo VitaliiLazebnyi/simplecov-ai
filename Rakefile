@@ -41,6 +41,19 @@ DEBRIDE_ALLOWED = {
 # The `gem` command on the running Ruby itself, whatever `gem` the PATH resolves to: a version
 # manager's shim would not find its Ruby from the empty home directory `rake build` runs it with.
 GEM_COMMAND = 'require "rubygems/gem_runner"; Gem::GemRunner.new.run(ARGV)'
+# The environment of a child Ruby that runs without Bundler but with the same warning flags:
+# `bundle exec` appends `-rbundler/setup` to RUBYOPT (and RubyGems >= 3.6 loads the file
+# BUNDLER_SETUP names). `gem build` needs no gem of the bundle, and with the empty home directory
+# `rake build` gives it, Bundler would no longer find gems installed below the real one
+# (`gem install --user-install`) or a bundle path set in ~/.bundle/config.
+UNBUNDLED = T.let(
+  {
+    'RUBYOPT' => ENV.fetch('RUBYOPT', '').split.grep_v(%r{bundler/setup}).join(' '),
+    'BUNDLER_SETUP' => nil,
+    'BUNDLE_GEMFILE' => nil
+  }.freeze,
+  T::Hash[String, T.nilable(String)]
+)
 # Whether the build is to be signed (see the gemspec); the signing key is then read from the real
 # home directory.
 SIGNED_BUILD = T.let(!ENV['SIMPLECOV_AI_SIGN'].to_s.empty?, T::Boolean)
@@ -150,7 +163,7 @@ task :build do
     # gemspec asked for nothing, and crashes or signs wrongly when that key belongs to a different
     # certificate. An empty home directory keeps "unsigned" true on every machine, without the
     # gemspec redefining RubyGems' key lookups for every process that evaluates it.
-    build_environment = SIGNED_BUILD ? {} : { 'HOME' => empty_home }
+    build_environment = SIGNED_BUILD ? {} : UNBUNDLED.merge('HOME' => empty_home)
     sh build_environment, Gem.ruby, '-e', GEM_COMMAND, 'build', 'simplecov-ai.gemspec', '--strict'
   end
   sh 'gem', 'specification', gem_file, 'version'

@@ -53,22 +53,6 @@ module UpstreamWarnings
       'bundler-audit-0\.9\.3/lib/bundler/audit/cli/thor_ext/shell/basic/say_error\.rb',
       'method redefined; discarding old say_error'
     ) => 'bundler-audit 0.9.3',
-    # The lowest sorbet-runtime the gemspec allows, which only the dependency-floor bundle
-    # (gemfiles/minimum.gemfile) installs: it generates the serializers of a T::Struct twice and
-    # redefines the #initialize it gives one. Later releases do neither. (Ruby < 3.4 reports the
-    # previous definition as a warning of its own.)
-    upstream(
-      'sorbet-runtime-0\.5\.5845/lib/types/props/has_lazily_specialized_methods\.rb',
-      '(method redefined; discarding old|previous definition of) __t_props_generated_(de)?serialize( was here)?'
-    ) => 'sorbet-runtime 0.5.5845',
-    upstream(
-      'sorbet-runtime-0\.5\.5845/lib/types/props/private/apply_default\.rb',
-      'method redefined; discarding old initialize'
-    ) => 'sorbet-runtime 0.5.5845',
-    upstream(
-      'sorbet-runtime-0\.5\.5845/lib/types/private/abstract/declare\.rb',
-      'previous definition of initialize was here'
-    ) => 'sorbet-runtime 0.5.5845',
     # SimpleCov memoizes the instance variables of a SourceFile lazily, each on first use, so the
     # suite (which builds SourceFiles and reads them in many orders) gives the class many shapes.
     upstream(

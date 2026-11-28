@@ -18,4 +18,4 @@ gem 'parser', '3.2.2.3'
 # The lowest `simplecov` the gemspec allows.
 gem 'simplecov', '0.18.3'
 # The lowest `sorbet-runtime` the gemspec allows.
-gem 'sorbet-runtime', '0.5.5845'
+gem 'sorbet-runtime', '0.5.10499'

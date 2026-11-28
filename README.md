@@ -259,8 +259,8 @@ to STDERR.
 ## Error handling
 
 Reporting is best-effort and never aborts a passing test run. A file the parser cannot process —
-invalid Ruby, or an expression nested deeper than the stack allows, such as a generated chain of
-thousands of operators — is listed with its raw line numbers under an `AST Parsing Failed` notice
+invalid Ruby, or an expression nested so deep that the parser overflows the stack, such as a
+generated chain of thousands of operators — is listed with its raw line numbers under an `AST Parsing Failed` notice
 while the other files are resolved normally. Sources are read as bytes and decoded per their
 `# encoding:` magic comment or byte-order mark, string literals whose escapes are invalid in UTF-8
 (`"\xf0-\xff"`) are accepted as MRI accepts them, and a file that cannot be read at all is reported
@@ -269,13 +269,17 @@ version does not provide degrades to full-line snippets, and so does a branch on
 non-ASCII characters in a source that is not stored as UTF-8, where Ruby's byte offsets do not
 address the decoded text. Snippets, names, paths and directive comments are rendered as code spans
 that stay intact whatever characters they contain: a line ending inside one (a newline in a
-`define_method("...")` name, a bare carriage return in a source line) is shown as a space (see
+`define_method("...")` name, a bare carriage return in a source line, a Unicode line or paragraph
+separator) is shown as a space (see
 `SECURITY.md`). If the report itself cannot be written — a `report_path` whose parent is a regular
 file, a read-only or full disk — the formatter prints
 `AI coverage digest could not be written to <path> (<error>)` on STDERR, still echoes the digest
 when `output_to_console` is set, and does not raise from SimpleCov's `at_exit` hook. Any other
-failure of the report itself is reported the same way, as
-`AI coverage digest could not be generated (<error class>: <message>)`.
+failure of the report itself — a defect of the formatter included — is not raised either: STDERR
+gets `AI coverage digest could not be generated (<error class>: <message>)` followed by the
+backtrace (its first 30 frames), which is what a bug report needs. When the digest could not be
+built, the report file is replaced by a short notice with `**Status:** ERROR`, so the digest of an
+earlier run is never left to be read as this run's.
 
 One limitation: nodes are resolved by line, so two definitions on one line
 (`def a; 1; end; def b; 2; end`) both resolve to the line's last node; a method deficit keeps the

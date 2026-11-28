@@ -117,6 +117,7 @@ jobs:
             rubygems.org:443
             sigstore-tuf-root.storage.googleapis.com:443
             tuf-repo-cdn.sigstore.dev:443
+            tuf-repo.github.com:443
             uploads.github.com:443
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -144,6 +145,8 @@ jobs:
           fi
 
       # The tag must be vX.Y.Z and match the committed version.rb; CHANGELOG.md must document it.
+      # No gem is installed in this job, so version.rb has to load on a bare Ruby
+      # (spec/quality/gemspec_audit_spec.rb runs this very command without any gem).
       - name: Validate the tag against version.rb and CHANGELOG.md
         run: |
           tag_name="${GITHUB_REF_NAME}"
@@ -189,28 +192,45 @@ jobs:
             exit 1
           fi
 
-      - name: Attest the build provenance of the gem
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
-        with:
-          subject-path: simplecov-ai-${{ env.VERSION }}.gem
-
-      - uses: rubygems/configure-rubygems-credentials@dc5a8d8553e6ee01fc26761a49e99e733d17954a  # v2.1.0
-
-      # Publish to RubyGems first so a failed push does not leave an orphaned GitHub release. A
-      # re-run after a failure further down finds the version already published (RubyGems never
-      # accepts a version twice): the push is skipped and the published gem, not the one rebuilt
-      # by this attempt, becomes the release asset.
-      - name: Publish to RubyGems, unless an earlier attempt already did
+      # A re-run after a failure further down finds the version already on RubyGems (which never
+      # accepts a version twice). The gem this attempt has just rebuilt is then not the released
+      # one, so it is neither attested nor pushed: the published gem takes its place, and it must
+      # verify against the provenance the first attempt attested before it pushed.
+      - name: Check whether an earlier attempt already published this version
+        id: published
         run: |
           gem_file="simplecov-ai-${VERSION}.gem"
           published_dir="$(mktemp -d)"
           (cd "${published_dir}" && gem fetch simplecov-ai --version "${VERSION}") || true
           if [[ -f "${published_dir}/${gem_file}" ]]; then
-            echo "::notice::simplecov-ai ${VERSION} is already on RubyGems; attaching the published gem to the release."
+            echo "::notice::simplecov-ai ${VERSION} is already on RubyGems; releasing the published gem."
             cp "${published_dir}/${gem_file}" "${gem_file}"
+            echo "found=true" >> "${GITHUB_OUTPUT}"
           else
-            gem push "${gem_file}"
+            echo "found=false" >> "${GITHUB_OUTPUT}"
           fi
+
+      - name: Verify the provenance of the gem an earlier attempt published
+        if: steps.published.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh attestation verify "simplecov-ai-${VERSION}.gem" --repo "${GITHUB_REPOSITORY}"
+          --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release.yml"
+
+      - name: Attest the build provenance of the gem
+        if: steps.published.outputs.found != 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-path: simplecov-ai-${{ env.VERSION }}.gem
+
+      - uses: rubygems/configure-rubygems-credentials@dc5a8d8553e6ee01fc26761a49e99e733d17954a  # v2.1.0
+        if: steps.published.outputs.found != 'true'
+
+      # Publish to RubyGems first so a failed push does not leave an orphaned GitHub release.
+      - name: Publish to RubyGems
+        if: steps.published.outputs.found != 'true'
+        run: gem push "simplecov-ai-${VERSION}.gem"
 
       - name: Create the GitHub release, unless an earlier attempt already did
         env:

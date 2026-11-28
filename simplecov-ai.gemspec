@@ -70,10 +70,12 @@ Gem::Specification.new do |spec|
   # that declares `racc` as a runtime dependency: an older one fails at `require 'parser'` under
   # Bundler on Ruby >= 3.3, where racc is no longer a default gem.
   spec.add_dependency('parser', '>= 3.2.2.3', '< 4')
-  # The floor is the first release whose signature checks accept the gem's own signatures (an
-  # older one rejects the header's `T::Hash[Symbol, String]` return value, or fails to load on
-  # Ruby >= 3.0).
-  spec.add_dependency('sorbet-runtime', '>= 0.5.5845', '< 0.7')
+  # The floor is the first release that runs without a warning of its own under `ruby -w` on every
+  # supported Ruby: up to 0.5.10488 a T::Struct redefines its generated serializers, and older
+  # releases read uninitialized instance variables on every signature call (thousands of lines
+  # per run on Ruby 2.7). Releases before 0.5.5845 do not work at all: they reject the gem's own
+  # signatures or fail to load on Ruby >= 3.0.
+  spec.add_dependency('sorbet-runtime', '>= 0.5.10499', '< 0.7')
 
   # SimpleCov floor per SCAI-REQ-016: 0.18 introduced branch coverage, and 0.18.3 is the first
   # release that reads a source in the encoding its magic comment declares (an older one hands

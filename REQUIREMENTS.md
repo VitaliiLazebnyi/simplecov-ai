@@ -49,9 +49,14 @@ and the defect behind it; requirements introduced by that release state what int
   `SCAI-REQ-028`, MUST still echo the digest when `output_to_console` is set, and MUST NOT raise: SimpleCov invokes
   formatters from its `at_exit` hook, where an exception fails an otherwise passing run. For the same reason any other
   failure of the report itself — an error no file-level guard of `SCAI-REQ-011` contained, a stack overflow — MUST be
-  reported on `STDERR` as `AI coverage digest could not be generated (<error class>: <message>)` and MUST NOT be raised.
-  *Revised in 0.11.0: the default location now follows `SimpleCov.coverage_dir` and the write is announced; an
-  unwritable destination no longer aborts the run. Revised after 0.11.0: the last-resort guard was added.*
+  reported on `STDERR` as `AI coverage digest could not be generated (<error class>: <message>)`, followed by the
+  error's backtrace (one indented frame per line, at most 30 frames and then a count of the rest), and MUST NOT be
+  raised. When the digest could not be built, the formatter MUST replace the file at the destination with a notice
+  carrying the title, `**Status:** ERROR`, the generation time and no coverage figure, so that the digest of an earlier
+  run cannot be read as the outcome of this one; nothing is announced or echoed on `STDOUT` in that case. A digest that
+  was written before the failure (an error while announcing it) MUST be left in place. *Revised in 0.11.0: the default
+  location now follows `SimpleCov.coverage_dir` and the write is announced; an unwritable destination no longer aborts
+  the run. Revised after 0.11.0: the last-resort guard was added.*
 - **SCAI-REQ-003 (Pruning Fully Covered Files):** The library MUST securely drop from the report's detailed breakdown
   every file at 100% on each criterion SimpleCov measured for the run — lines, branches (when branch coverage is
   enabled) and methods (when method coverage is measured, `SCAI-REQ-023`) — to aggressively conserve LLM token context.
@@ -181,7 +186,9 @@ and the defect behind it; requirements introduced by that release state what int
   a single space, since two bare backticks are not a code span. Snippets MUST be quoted verbatim, not rewritten, with
   one exception: CommonMark ends a line at a line feed or a carriage return before it looks for spans, so every run of
   those characters inside a value (a newline in a `define_method("…")` name or a file name, a bare carriage return in a
-  source line) MUST be rendered as a single space, keeping the value on the line of its list item. *Introduced in
+  source line) MUST be rendered as a single space, keeping the value on the line of its list item; the other characters
+  Unicode breaks a line at (vertical tab, form feed, U+0085, U+2028, U+2029) MUST be rendered the same way, for
+  consumers that split lines as Unicode does. *Introduced in
   0.11.0; consumers must still treat the content as untrusted, see `SECURITY.md`. Revised after 0.11.0: line endings
   inside a value broke out of the span.*
 - **SCAI-REQ-026 (Configuration Validation):** Every configuration writer MUST validate its argument at assignment time:
@@ -221,8 +228,10 @@ and the defect behind it; requirements introduced by that release state what int
   aborting the test run. If the AST parser encounters structurally unparsable Ruby code (e.g., a dynamically generated
   file), it MUST gracefully degrade: it records the file as a deficit using the raw SimpleCov line coordinates,
   explicitly denoting the parsing failure in the Markdown output, before safely continuing to process the remaining
-  valid files. A file holding an expression nested deeper than the stack allows (a `SystemStackError` in the parser
-  backend or the resolver, which is not a `StandardError`) MUST degrade the same way. Missing branch-column telemetry,
+  valid files. A file holding an expression nested so deep that the parser backend overflows the stack (a
+  `SystemStackError`, or on JRuby the Java error `java.lang.StackOverflowError`; neither is a `StandardError`) MUST
+  degrade the same way on every engine, and the resolver's own walk of the tree MUST NOT recurse, so that a tree the
+  backend did parse is resolved whatever its depth. Missing branch-column telemetry,
   unreadable or non-UTF-8 source files degrade the same way (see [Error handling](README.md#error-handling) in the
   README).
 - **SCAI-REQ-020 (AST Caching & Performance):** To eliminate redundant file system I/O and overhead, the formatter MUST
@@ -291,7 +300,8 @@ and the defect behind it; requirements introduced by that release state what int
   (`"\xf0-\xff"`) MUST be accepted as MRI accepts them; sources MUST be read as bytes and decoded per their `#
   encoding:` magic comment or byte-order mark. The gemspec's dependency floors MUST be releases the gem runs with:
   `parser >= 3.2.2.3` (the first release declaring `racc`, which Ruby `>= 3.3` no longer ships as a default gem) and
-  `sorbet-runtime >= 0.5.5845` (the first whose signature checks accept the gem's signatures). Every floor, the
+  `sorbet-runtime >= 0.5.10499` (the first that runs without a warning of its own under `ruby -w` on every supported
+  Ruby; releases before `0.5.5845` do not run the gem at all). Every floor, the
   `simplecov` one of `SCAI-REQ-016` included, MUST be pinned in `gemfiles/minimum.gemfile`, and the suite MUST pass on
   that bundle in CI. *Introduced in 0.11.0;
   the floors were raised after 0.11.0.*
