@@ -18,7 +18,7 @@ warning_lines() {
   local timestamp='^[0-9]+:[0-9TZ:.-]+ +'
   local codeql_schema="${timestamp}\"(title|description)\" : \""
   local dpkg_notice="${timestamp}[A-Z][a-z]{2}, [0-9]{2} [A-Z][a-z]{2} [0-9]{4} [0-9:]{8} GMT:dpkg: warning: "
-  dpkg_notice+="while removing docker-ce, directory '/usr/libexec/docker' not empty so not removed[[:space:]]*$"
+  dpkg_notice+="while removing docker-ce, directory '(/usr/libexec|/etc)/docker' not empty so not removed[[:space:]]*$"
   local reused_pid="${timestamp}time=[0-9TZ:.-]+ level=WARN "
   reused_pid+='msg="(pid reused|existing process not stopped, resetting it)" '
   reused_pid+='pid=[0-9]+ exe=[^ ]+ existingExe=[^ ]+ existingStartTime=[0-9TZ:.-]+[[:space:]]*$'

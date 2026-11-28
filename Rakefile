@@ -166,7 +166,9 @@ task :build do
     build_environment = SIGNED_BUILD ? {} : UNBUNDLED.merge('HOME' => empty_home)
     sh build_environment, Gem.ruby, '-e', GEM_COMMAND, 'build', 'simplecov-ai.gemspec', '--strict'
   end
-  sh 'gem', 'specification', gem_file, 'version'
+  # Without Bundler as well: `gem` loads RubyGems' own YAML serializer, which redefines the one
+  # a Bundler newer than the Ruby's RubyGems has already loaded (a warning under `-w`).
+  sh UNBUNDLED, 'gem', 'specification', gem_file, 'version'
   Dir.mktmpdir('simplecov-ai-smoke') do |gem_home|
     # Drop Bundler's environment so the smoke test sees only the freshly installed gem.
     clean_env = {
