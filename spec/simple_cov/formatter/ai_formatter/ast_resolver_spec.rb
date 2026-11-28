@@ -97,8 +97,11 @@ RSpec.describe(SimpleCov::Formatter::AIFormatter::ASTResolver) do
       expect(try_resolve(code)&.then { |nodes| node_table(nodes) }).to(eq(backend_parses?(code) ? resolved : nil))
     end
 
+    # (The grammar's constructor is stubbed, not ParserBackend.parse: replacing a method whose
+    # signature sorbet-runtime has not evaluated yet makes it warn.)
     it 'is nil when the backend overflows the stack' do
-      allow(described_class::ParserBackend).to(receive(:parse).and_raise(SystemStackError, 'stack level too deep'))
+      allow(described_class::ParserBackend::GRAMMAR)
+        .to(receive(:new).and_raise(SystemStackError, 'stack level too deep'))
       expect(try_resolve("class Host\nend\n")).to(be_nil)
     end
 
@@ -107,7 +110,7 @@ RSpec.describe(SimpleCov::Formatter::AIFormatter::ASTResolver) do
     it 'is nil when the backend overflows with an error of the engine that is not a SystemStackError' do
       engine_error = Class.new(ScriptError)
       stub_const('SimpleCov::Formatter::AIFormatter::StackOverflow::ERRORS', [SystemStackError, engine_error])
-      allow(described_class::ParserBackend).to(receive(:parse).and_raise(engine_error))
+      allow(described_class::ParserBackend::GRAMMAR).to(receive(:new).and_raise(engine_error))
       expect(try_resolve("class Host\nend\n")).to(be_nil)
     end
   end
