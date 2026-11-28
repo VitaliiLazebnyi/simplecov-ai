@@ -13,6 +13,29 @@ gems:
     blocked_by:
       - "debride 1.15.2 (newest): prism ~> 1.7"
       - "rbi 0.5.0 (newest, via tapioca): prism ~> 1.0"
+# The Rubies CI keeps at an older patch release. These holds are not upstream's: the ruleset of
+# `main` requires status checks by exactly these names, a name carries the Ruby its job runs on,
+# and a pull request cannot change the ruleset, so a pull request that renamed the jobs could
+# never be merged. To lift them: add the new names to the required checks of the ruleset, update
+# the matrices of ci.yml and remove the holds in one pull request, then drop the old names from
+# the ruleset. `rake outdated` reads the ruleset and fails a hold as stale once its check is no
+# longer required (or its Ruby is the newest of its series again), and fails when ci.yml no
+# longer runs the Ruby a check is named after.
+required_rubies:
+  required_by: VitaliiLazebnyi/simplecov-ai
+  workflow: ci.yml
+  checks:
+    RSpec (Ruby 3.3.13): 3.3.13
+    RSpec (Ruby 3.4.12): 3.4.12
+    RSpec (Ruby 4.0.9): 4.0.9
+    RSpec (Windows, Ruby 4.0.9): 4.0.9
+    RSpec (SimpleCov 0.18, Ruby 3.4.12): 3.4.12
+    RSpec (SimpleCov 0.21, Ruby 3.4.12): 3.4.12
+    RSpec (SimpleCov 0.22, Ruby 3.4.12): 3.4.12
+    RSpec (SimpleCov 1.0, Ruby 3.4.12): 3.4.12
+    RSpec (SimpleCov 1.1, Ruby 3.4.12): 3.4.12
+    RSpec (SimpleCov 1.2, Ruby 3.4.12): 3.4.12
+    RSpec (SimpleCov 1.3, Ruby 3.4.12): 3.4.12
 # Mutation testing runs on this Ruby instead of .ruby-version: mutant 0.17.1 (newest) requires
 # `parser/current` unconditionally (lib/mutant.rb), and parser 3.3.14.0 (newest; the parser gem
 # ships no grammar for Ruby 3.4 or later, upstream points to Prism) prints

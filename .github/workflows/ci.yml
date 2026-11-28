@@ -243,11 +243,16 @@ jobs:
         run: script/check_ruby.sh
       - name: Turn on every Ruby warning for the remaining steps
         run: echo "RUBYOPT=$(ruby script/rubyopt.rb)" >> "${GITHUB_ENV}"
-      - run: bundle exec rake outdated
+      # The token lets the check read the ruleset of main (the Ruby holds of its required checks).
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: bundle exec rake outdated
 
   # On MRI with the lockfile Ruby SimpleCov enforces 100% line, branch and method coverage
   # (spec/spec_helper.rb); spec/support/warnings.rb fails the suite on any warning that reaches
-  # STDERR.
+  # STDERR. The ruleset of main requires the checks of this job, of test-windows and of
+  # simplecov-compat by name, and a name carries the Ruby: those Rubies stay as they are until
+  # the ruleset changes (script/outdated_holds.yml, which `rake outdated` checks against it).
   test:
     name: RSpec (Ruby ${{ matrix.ruby }})
     runs-on: ubuntu-26.04
@@ -257,7 +262,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ruby: [3.2.11, 3.3.14, 3.4.13, 4.0.10]
+        ruby: [3.2.11, 3.3.13, 3.4.12, 4.0.9]
     steps:
       - name: Harden the runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c  # v2.23.0
@@ -421,7 +426,7 @@ jobs:
   # Windows apart (text-mode writes turning "\n" into "\r\n") is also exercised everywhere by
   # the suite's CRLF examples.
   test-windows:
-    name: RSpec (Windows, Ruby 4.0.10)
+    name: RSpec (Windows, Ruby 4.0.9)
     runs-on: windows-2025
     timeout-minutes: 30
     permissions:
@@ -441,10 +446,10 @@ jobs:
         run: rm -f Gemfile.lock
       - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f  # v1.345.0
         with:
-          ruby-version: 4.0.10
+          ruby-version: 4.0.9
           bundler-cache: true
       - name: Check the Ruby version
-        run: script/check_ruby.sh 4.0.10
+        run: script/check_ruby.sh 4.0.9
       - name: Turn on every Ruby warning for the remaining steps
         run: echo "RUBYOPT=$(ruby script/rubyopt.rb)" >> "${GITHUB_ENV}"
       - run: bundle exec rspec
@@ -503,7 +508,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ruby: [3.4.13]
+        ruby: [3.4.12]
         simplecov: ["0.18", "0.21", "0.22", "1.0", "1.1", "1.2", "1.3"]
     env:
       BUNDLE_GEMFILE: gemfiles/simplecov_${{ matrix.simplecov }}.gemfile
@@ -585,87 +590,6 @@ jobs:
       - name: Turn on every Ruby warning for the remaining steps
         run: echo "RUBYOPT=$(ruby script/rubyopt.rb)" >> "${GITHUB_ENV}"
       - run: bundle exec rspec
-
-  # The ruleset of the main branch requires status checks by their exact name, and the names of
-  # the jobs above carry the patch release they run on. Whenever `rake outdated` moves a job to a
-  # newer patch release its name changes, and the required name would never be reported again,
-  # which blocks every merge. Until the ruleset lists the current names, each name it still
-  # requires is reported here, and passes only when the job that took its place passed. Remove an
-  # entry once the ruleset no longer requires it.
-  required-names:
-    name: ${{ matrix.required }}
-    if: ${{ !cancelled() }}
-    needs: [test, test-windows, simplecov-compat]
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    permissions: {}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - required: RSpec (Ruby 3.3.13)
-            job: test
-            successor: RSpec (Ruby 3.3.14)
-          - required: RSpec (Ruby 3.4.12)
-            job: test
-            successor: RSpec (Ruby 3.4.13)
-          - required: RSpec (Ruby 4.0.9)
-            job: test
-            successor: RSpec (Ruby 4.0.10)
-          - required: RSpec (Windows, Ruby 4.0.9)
-            job: test-windows
-            successor: RSpec (Windows, Ruby 4.0.10)
-          - required: RSpec (SimpleCov 0.18, Ruby 3.4.12)
-            job: simplecov-compat
-            successor: RSpec (SimpleCov 0.18, Ruby 3.4.13)
-          - required: RSpec (SimpleCov 0.21, Ruby 3.4.12)
-            job: simplecov-compat
-            successor: RSpec (SimpleCov 0.21, Ruby 3.4.13)
-          - required: RSpec (SimpleCov 0.22, Ruby 3.4.12)
-            job: simplecov-compat
-            successor: RSpec (SimpleCov 0.22, Ruby 3.4.13)
-          - required: RSpec (SimpleCov 1.0, Ruby 3.4.12)
-            job: simplecov-compat
-            successor: RSpec (SimpleCov 1.0, Ruby 3.4.13)
-          - required: RSpec (SimpleCov 1.1, Ruby 3.4.12)
-            job: simplecov-compat
-            successor: RSpec (SimpleCov 1.1, Ruby 3.4.13)
-          - required: RSpec (SimpleCov 1.2, Ruby 3.4.12)
-            job: simplecov-compat
-            successor: RSpec (SimpleCov 1.2, Ruby 3.4.13)
-          - required: RSpec (SimpleCov 1.3, Ruby 3.4.12)
-            job: simplecov-compat
-            successor: RSpec (SimpleCov 1.3, Ruby 3.4.13)
-    steps:
-      # The step below makes no request; Harden-Runner blocks nothing unless the list names an
-      # endpoint.
-      - name: Harden the runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c  # v2.23.0
-        with:
-          egress-policy: block
-          disable-telemetry: true
-          disable-sudo-and-containers: true
-          allowed-endpoints: >-
-            github.com:443
-      # The result is that of the whole job (every entry of its matrix), the only one a job can
-      # read of another.
-      - name: Require the job that reports the successor of this name to have passed
-        env:
-          REQUIRED: ${{ matrix.required }}
-          SUCCESSOR: ${{ matrix.successor }}
-          SUCCESSOR_JOB: ${{ matrix.job }}
-          TEST_RESULT: ${{ needs.test.result }}
-          TEST_WINDOWS_RESULT: ${{ needs.test-windows.result }}
-          SIMPLECOV_COMPAT_RESULT: ${{ needs.simplecov-compat.result }}
-        run: |
-          case "${SUCCESSOR_JOB}" in
-          test) result="${TEST_RESULT}" ;;
-          test-windows) result="${TEST_WINDOWS_RESULT}" ;;
-          simplecov-compat) result="${SIMPLECOV_COMPAT_RESULT}" ;;
-          *) result="unknown job ${SUCCESSOR_JOB}" ;;
-          esac
-          echo "'${REQUIRED}' now runs as '${SUCCESSOR}' (job ${SUCCESSOR_JOB}: ${result})."
-          [[ "${result}" == success ]]
 
   # rumdl runs every markdownlint rule and rumdl's own, the ones it leaves off by default included
   # (.rumdl.toml).
@@ -888,7 +812,6 @@ jobs:
       - test-engines
       - simplecov-compat
       - dependency-floors
-      - required-names
       - markdown
       - yamllint
       - shell

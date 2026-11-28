@@ -106,8 +106,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   1.8.13; `ruby/setup-ruby` 1.338.0, `github/codeql-action` 4.39.3, `crate-ci/typos` 1.52.0,
   zizmorcore/zizmor-action 0.8.1, Semgrep 1.184.0, JRuby 10.1.3.0 in CI and `jruby:10.1` for
   `rake check:jruby`.
-- Dependencies updated to their newest releases (2026-11-29): Ruby 4.0.10, 3.4.13 and 3.3.14 (the
-  latter for mutation testing as well, with `parser` 3.3.14.0); RuboCop 1.93.0, `rubocop-ast` 1.54.0,
+- Dependencies updated to their newest releases (2026-11-29): Ruby 4.0.10 and 3.3.14 (the
+  latter for mutation testing, with `parser` 3.3.14.0); RuboCop 1.93.0, `rubocop-ast` 1.54.0,
   `rubocop-rspec` 3.11.0, `rubocop-yard` 1.4.0, Sorbet 0.6.13729, spoom 1.8.14, YARD 0.9.46, kramdown
   2.6.1, flay 2.14.5, flog 4.10.0, Bundler 4.1.1; `step-security/harden-runner` 2.23.0,
   `ruby/setup-ruby` 1.345.0, `github/codeql-action` 4.39.5, `ossf/scorecard-action` 2.6.0,
@@ -116,8 +116,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exemptions for kramdown and for YARD's Markdown helper are gone: their new releases no longer
   warn.
 - The CI job names carry the patch release of their Ruby, and the ruleset of `main` requires
-  checks by name: the `required-names` job reports each name the ruleset still requires and
-  passes only when the job that replaced it passed, until the ruleset lists the current names.
+  checks by name, so the jobs behind a required name stay on that Ruby (3.3.13, 3.4.12 and 4.0.9
+  in the test, Windows and SimpleCov jobs) as documented holds in `script/outdated_holds.yml`.
+  `rake outdated` reads the ruleset and fails a hold as stale once its check is no longer
+  required. It also checks the first and the last Ruby of a `ruby: [...]` matrix now, which its
+  parsing used to drop.
 - Stricter still, matching the strictest settings of the sibling repositories:
   `RSpec/AlignRightLetBrace` is on; Sorbet checks `spec/` as well, with `spec_helper.rb` and
   `spec/support/` at `strict`; Reek, Flay, Flog and debride check `script/`, the `Rakefile`, the

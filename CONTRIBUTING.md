@@ -78,9 +78,13 @@ Also enforced on every pull request and every push to `main`:
   downloaded tools and the Semgrep image against their newest releases, every container image
   against the digest its tag points to and the pip packages (`.github/python/requirements.txt`).
   The only exceptions are the holds in
-  `script/outdated_holds.yml`, each with the upstream constraint that blocks it. Dependabot
-  proposes updates for every ecosystem (`.github/dependabot.yml`).
-- **Test matrix**: MRI 2.7, 3.0, 3.1, 3.2, 3.3, 3.4 and 4.0 (newest patch release each, each
+  `script/outdated_holds.yml`, each with the constraint that blocks it: an upstream one, or, for
+  the Rubies of the test, Windows and SimpleCov jobs, the ruleset of `main`, which requires their
+  checks by a name that carries the Ruby version (the gate reads the ruleset and fails such a hold
+  once the check is no longer required). Dependabot proposes updates for every ecosystem
+  (`.github/dependabot.yml`).
+- **Test matrix**: MRI 2.7, 3.0, 3.1, 3.2, 3.3, 3.4 and 4.0 (the newest patch release, or the one
+  a required check is named after, each
   resolving its own test bundle; Ruby 2.7, 3.0 and 3.1 in their official Docker images, as
   `ruby/setup-ruby` documents builds for the current runner image of Ruby 3.2 and newer only),
   the lockfile bundle, Windows, JRuby and TruffleRuby, every SimpleCov line from 0.18 to 1.3

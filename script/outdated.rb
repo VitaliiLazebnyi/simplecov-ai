@@ -14,7 +14,8 @@ require 'yaml'
 #
 # - every gem of the bundle (`bundle outdated`);
 # - the Ruby of .ruby-version (the newest stable release), every exact Ruby of the CI workflows
-#   (the newest patch release of its series) and the mutation Ruby hold;
+#   (the newest patch release of its series), the mutation Ruby hold and the Rubies held because
+#   the ruleset of the main branch requires status checks named after them;
 # - every GitHub Action, pinned to the commit of its newest release tag;
 # - the tools the workflows download (actionlint, editorconfig-checker, gitleaks, lychee,
 #   ShellCheck, shfmt, Trivy), the Semgrep image and the digest every image is pinned to;
@@ -108,6 +109,14 @@ module Outdated
       index.scan(/^ruby-\K\d+\.\d+\.\d+(?=\s)/).map { |release| version(release.to_s) }
     end
 
+    # @param releases [Array<Gem::Version>] Ruby releases.
+    # @return [Array<String>] The newest of them in every `major.minor` series.
+    sig { params(releases: T::Array[Gem::Version]).returns(T::Array[String]) }
+    def self.newest_of_series(releases)
+      releases.group_by { |release| release.segments.first(2) }
+        .values.map { |series| series.max.to_s }
+    end
+
     # The digest a tag of a Docker Hub image points to now (an official image lives under
     # `library/`).
     #
@@ -118,6 +127,35 @@ module Outdated
     def self.digest(repository, tag)
       path = repository.include?('/') ? repository : "library/#{repository}"
       Hash.try_convert(json("#{DOCKER_HUB}/#{path}/tags/#{tag}")).to_h.fetch('digest').to_s
+    end
+
+    # @return [Hash{String => String}] The headers of a GitHub API request: authenticated when the
+    #   environment has a token (GH_TOKEN, as in CI).
+    sig { returns(T::Hash[String, String]) }
+    def self.github_headers
+      token = ENV.fetch('GH_TOKEN', '')
+      token.empty? ? {} : { 'Authorization' => "Bearer #{token}" }
+    end
+
+    # @param repository [String] `owner/name` on GitHub.
+    # @return [Array<Object>] The rules of its main branch, as the GitHub API returns them.
+    sig { params(repository: String).returns(T::Array[BasicObject]) }
+    def self.rules(repository)
+      uri = URI("https://api.github.com/repos/#{repository}/rules/branches/main")
+      response = Net::HTTP.get_response(uri, github_headers)
+      abort("the rules of #{repository} could not be read: #{response.code}") unless response.is_a?(Net::HTTPSuccess)
+      Array(JSON.parse(response.body.to_s))
+    end
+
+    # @param repository [String] `owner/name` on GitHub.
+    # @return [Array<String>] The names of the status checks the rules of its main branch require.
+    sig { params(repository: String).returns(T::Array[String]) }
+    def self.required_checks(repository)
+      checks =
+        rules(repository).flat_map do |rule|
+          Array(Hash.try_convert(rule).to_h.dig('parameters', 'required_status_checks'))
+        end
+      checks.map { |check| check.fetch('context').to_s }
     end
 
     # @return [String] The newest Semgrep release published on Docker Hub.
@@ -171,6 +209,20 @@ module Outdated
       Hash.try_convert(YAML.safe_load(read(HOLDS))).to_h.fetch('mutation_ruby').to_s
     end
 
+    # @return [Hash{String => Object}] The hold of the Rubies that required status checks are named
+    #   after (script/outdated_holds.yml): the repository, the workflow and the Ruby of each check.
+    sig { returns(T::Hash[String, Object]) }
+    def self.required_rubies_hold
+      Hash.try_convert(Hash.try_convert(YAML.safe_load(read(HOLDS))).to_h.fetch('required_rubies')).to_h
+    end
+
+    # @return [Hash{String => String}] The Ruby each required status check of that hold is named
+    #   after, by the name of the check.
+    sig { returns(T::Hash[String, String]) }
+    def self.required_rubies
+      Hash.try_convert(required_rubies_hold.fetch('checks')).to_h.to_h { |check, ruby| [check.to_s, ruby.to_s] }
+    end
+
     # @return [Gem::Version] The Ruby of .ruby-version.
     sig { returns(Gem::Version) }
     def self.lockfile_ruby
@@ -181,7 +233,7 @@ module Outdated
     # @return [Array<String>] Every exact Ruby version it names.
     sig { params(text: String).returns(T::Array[String]) }
     def self.ruby_versions(text)
-      matrix = text.scan(RUBY_MATRIX_PATTERN).flat_map { |list| list.to_s.split(', ') }
+      matrix = text.scan(RUBY_MATRIX_PATTERN).flatten.flat_map { |list| list.to_s.split(', ') }
       versions = text.scan(RUBY_VERSION_PATTERN).map(&:to_s) + matrix.grep(/\A\d+\.\d+\.\d+\z/)
       versions.uniq
     end
@@ -309,7 +361,55 @@ module Outdated
     end
   end
 
-  # The Rubies: .ruby-version, every exact CI Ruby and the mutation Ruby hold.
+  # The Rubies held at an older patch release because the ruleset of the main branch requires
+  # status checks named after them (`RSpec (Ruby 3.4.12)`): a pull request cannot change the
+  # ruleset, so one that renamed those jobs could never be merged.
+  class RequiredRubies
+    extend T::Sig
+
+    sig { void }
+    def initialize
+      hold = Local.required_rubies_hold
+      @repository = T.let(hold.fetch('required_by').to_s, String)
+      @workflow = T.let(hold.fetch('workflow').to_s, String)
+      @checks = T.let(Local.required_rubies, T::Hash[String, String])
+    end
+
+    # @return [Hash{String => Array<String>}] The Rubies that stay as they are, by the file name
+    #   of the workflow that names them.
+    sig { returns(T::Hash[String, T::Array[String]]) }
+    def held
+      { @workflow => @checks.values.uniq }
+    end
+
+    # @return [Array<String>] A problem for every hold whose check the ruleset no longer requires.
+    sig { returns(T::Array[String]) }
+    def unrequired
+      (@checks.keys - Upstream.required_checks(@repository)).map do |check|
+        "Ruby hold #{check} is stale: #{@repository} no longer requires the check"
+      end
+    end
+
+    # @param newest [Array<String>] The newest Ruby release of every series.
+    # @return [Array<String>] A problem for every hold whose Ruby has no newer patch release.
+    sig { params(newest: T::Array[String]).returns(T::Array[String]) }
+    def unneeded(newest)
+      current = @checks.select { |_check, ruby| newest.include?(ruby) }
+      current.map { |check, ruby| "Ruby hold #{check} is stale: #{ruby} is the newest release of its series" }
+    end
+
+    # @param workflows [Hash{String => String}] The text of every workflow, by file name.
+    # @return [Array<String>] A problem for every hold whose Ruby the workflow does not run.
+    sig { params(workflows: T::Hash[String, String]).returns(T::Array[String]) }
+    def missing(workflows)
+      rubies = Local.ruby_versions(workflows.fetch(@workflow))
+      absent = @checks.reject { |_check, ruby| rubies.include?(ruby) }
+      absent.map { |check, ruby| "Ruby hold #{check}: #{@workflow} does not run Ruby #{ruby}" }
+    end
+  end
+
+  # The Rubies: .ruby-version, every exact CI Ruby, the mutation Ruby hold and the Rubies of the
+  # required status checks.
   class Rubies
     extend T::Sig
 
@@ -317,8 +417,8 @@ module Outdated
     def initialize(problems, workflows)
       @problems = problems
       @workflows = workflows
-      @mutation_ruby = T.let(Local.mutation_ruby_hold, String)
       @releases = T.let(Upstream.rubies, T::Array[Gem::Version])
+      @required = T.let(RequiredRubies.new, RequiredRubies)
     end
 
     # .ruby-version is the newest stable release, every exact CI Ruby the newest of its series,
@@ -330,13 +430,14 @@ module Outdated
       @problems.compare('.ruby-version', Local.lockfile_ruby.to_s, @releases.max.to_s)
       @workflows.each { |name, text| check_workflow(name, text) }
       mutation_ruby
+      required_rubies
     end
 
     private
 
     sig { params(name: String, text: String).void }
     def check_workflow(name, text)
-      Local.ruby_versions(text).each do |ruby|
+      (Local.ruby_versions(text) - @required.held.fetch(name, [])).each do |ruby|
         @problems.compare("#{name}: Ruby", ruby, newest_of_series(Upstream.version(ruby)).to_s)
       end
     end
@@ -357,8 +458,16 @@ module Outdated
         Local.gem_file('mutant', 'lib/mutant.rb').include?('parser/current')
       @problems.add('mutation Ruby hold is stale: parser/current has a grammar for .ruby-version') if
         Local.gem_file('parser', 'lib/parser/current.rb').include?("/^#{series}\\./")
-      @problems.add("mutation.yml does not run on the held Ruby #{@mutation_ruby}") unless
-        @workflows.fetch('mutation.yml').include?("ruby-version: #{@mutation_ruby}")
+      held = Local.mutation_ruby_hold
+      @problems.add("mutation.yml does not run on the held Ruby #{held}") unless
+        @workflows.fetch('mutation.yml').include?("ruby-version: #{held}")
+    end
+
+    # Every Ruby held for a required status check is still held for a reason, and still run.
+    sig { void }
+    def required_rubies
+      [*@required.unrequired, *@required.unneeded(Upstream.newest_of_series(@releases)), *@required.missing(@workflows)]
+        .each { |problem| @problems.add(problem) }
     end
   end
 
