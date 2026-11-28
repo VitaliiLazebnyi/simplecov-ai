@@ -104,7 +104,7 @@ if [[ "${fast}" == false ]]; then
     step env BUNDLE_GEMFILE=gemfiles/minimum.gemfile bin/check-ruby "${ruby}"
   done
   step bundle exec rake check:jruby check:truffleruby
-  step bin/check-ruby 3.3.13 'bundle exec rake mutant'
+  step bin/check-ruby 3.3.14 'bundle exec rake mutant'
 fi
 
 hits=$(warning_lines <"${log}")

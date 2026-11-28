@@ -65,7 +65,7 @@ Also enforced on every pull request and every push to `main`:
 
 - **Mutation testing** (`bundle exec rake mutant`, `.mutant.yml`) covers every method under
   `SimpleCov::Formatter::AIFormatter` with no ignore patterns, and every mutation must be killed.
-  CI runs it on Ruby 3.3.13 (`script/check` in the `ruby:3.3.13` image): mutant requires
+  CI runs it on Ruby 3.3.14 (`script/check` in the `ruby:3.3.14` image): mutant requires
   `parser/current`, and the newest `parser` gem only has a grammar for Ruby 3.3 and warns on any
   other Ruby (the hold is documented in `script/outdated_holds.yml` and `rake outdated` fails once
   it is no longer needed). While iterating, run one scope at a time, e.g.
