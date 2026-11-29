@@ -61,6 +61,94 @@ RSpec.describe(SimpleCov::Formatter::AIFormatter::ASTResolver) do
     RUBY
   end
 
+  describe '.try_resolve' do
+    def try_resolve(code)
+      path = File.join(tmpdir, 'sample.rb')
+      File.binwrite(path, code)
+      described_class.try_resolve(path)
+    end
+
+    it 'resolves a valid file to its nodes' do
+      expect(node_table(try_resolve("class Host\nend\n")))
+        .to(eq([['main', 'Root Script Scope', 1, 2], ['Host', 'Class', 1, 2]]))
+    end
+
+    it 'is nil for a file that is not valid Ruby' do
+      expect(try_resolve("class Broken\n  def half\n    1 +\n  end\n")).to(be_nil)
+    end
+
+    # Whether the parser backend of this run gets through a chain of 20,000 operators: Prism's
+    # translation layer recurses once per nesting level and overflows the stack on it, while the
+    # `parser` gem's own grammars do not recurse. (Asked of the selected grammar instead of
+    # parsing the chain a second time: TruffleRuby does not always survive that overflow.)
+    def backend_parses_deep_nesting?
+      !described_class::ParserBackend::GRAMMAR.name.start_with?('Prism::')
+    end
+
+    # 20,000 left-nested operators: a tree as deep as the chain is long. Where the backend
+    # overflows the stack parsing it - a real stack overflow (SystemStackError, or the Java error
+    # on JRuby), which a StandardError rescue does not contain - the file is unresolved; where
+    # the backend parses it, the resolver's own walk gets through it as well.
+    it 'resolves an expression nested deeper than the stack allows, or is nil when the backend cannot parse it' do
+      code = "def deep\n  #{Array.new(20_000, '1').join(' + ')}\nend\n"
+      resolved = [['main', 'Root Script Scope', 1, 3], ['Object#deep', 'Instance Method', 1, 3]]
+      expect(
+        try_resolve(code)&.then do |nodes|
+          node_table(nodes)
+        end
+      ).to(eq(backend_parses_deep_nesting? ? resolved : nil))
+    end
+
+    # (The grammar's constructor is stubbed, not ParserBackend.parse: replacing a method whose
+    # signature sorbet-runtime has not evaluated yet makes it warn.)
+    it 'is nil when the backend overflows the stack' do
+      allow(described_class::ParserBackend::GRAMMAR)
+        .to(receive(:new).and_raise(SystemStackError, 'stack level too deep'))
+      expect(try_resolve("class Host\nend\n")).to(be_nil)
+    end
+
+    # JRuby's Java error is no StandardError (nor even a Ruby Exception subclass); a stand-in
+    # that is none either shows that the rescue lists every error of StackOverflow::ERRORS.
+    it 'is nil when the backend overflows with an error of the engine that is not a SystemStackError' do
+      engine_error = Class.new(ScriptError)
+      stub_const('SimpleCov::Formatter::AIFormatter::StackOverflow::ERRORS', [SystemStackError, engine_error])
+      allow(described_class::ParserBackend::GRAMMAR).to(receive(:new).and_raise(engine_error))
+      expect(try_resolve("class Host\nend\n")).to(be_nil)
+    end
+  end
+
+  describe '#traverse' do
+    # The walk keeps the nodes still to visit on the heap: a tree nested far deeper than any
+    # call stack (100,000 levels; MRI overflows a recursive walk after about 10,000) is walked
+    # to its innermost node.
+    it 'walks a tree nested deeper than the call stack allows' do
+      buffer = Parser::Source::Buffer.new('deep.rb', source: "def innermost\nend\n")
+      innermost = described_class::ParserBackend.parse(buffer)
+      tree = 100_000.times.reduce(innermost) { |acc, _elem| Parser::AST::Node.new(:begin, [acc]) }
+      expect(described_class.new.traverse(tree).map(&:name)).to(eq(['Object#innermost']))
+    end
+
+    it 'is empty for an absent tree (an empty or comment-only source)' do
+      expect(described_class.new.traverse(nil)).to(eq([]))
+    end
+
+    def parsed(source)
+      described_class::ParserBackend.parse(Parser::Source::Buffer.new('scope.rb', source: source))
+    end
+
+    it 'names the definitions of a tree after the context and the method kind it is given' do
+      resolver = described_class.new
+      singleton = described_class::MethodKind::SINGLETON
+      trees = [
+        resolver.traverse(parsed("def first\nend\ndef second\nend\n")),
+        resolver.traverse(parsed("def inner\nend\n"), 'Outer'),
+        resolver.traverse(parsed("def inner\nend\n"), 'Outer', kind: singleton)
+      ]
+      names = trees.map { |nodes| nodes.map(&:name) }
+      expect(names).to(eq([%w[Object#first Object#second], ['Outer#inner'], ['Outer.inner']]))
+    end
+  end
+
   describe '.resolve' do
     let(:host_inner_row) { ['Host#inner', 'Instance Method', 3, 4] }
     let(:host_rows)      { [['main', 'Root Script Scope', 1, 6], ['Host', 'Class', 1, 6]] }

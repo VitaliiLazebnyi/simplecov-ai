@@ -29,14 +29,30 @@ RSpec.describe(SimpleCov::Formatter::AIFormatter::ASTResolver::ReceiverResolver)
     end
   end
 
+  describe '.rooted?' do
+    it 'holds for the top-level scope itself and for a constant path that starts there' do
+      rooted_path = node(:const, node(:const, node(:cbase), :Outer), :Inner)
+      expect([described_class.rooted?(node(:cbase)), described_class.rooted?(rooted_path)]).to(eq([true, true]))
+    end
+
+    it 'does not hold for a relative path, a path on another expression or no scope at all' do
+      relative_path = node(:const, node(:const, nil, :Outer), :Inner)
+      expression_path = node(:const, node(:send, nil, :registry), :Inner)
+      scopes = [relative_path, expression_path, node(:send, node(:cbase), :call), nil]
+      expect(scopes.map { |scope| described_class.rooted?(scope) }).to(eq([false, false, false, false]))
+    end
+  end
+
   describe '.singleton_method_receiver' do
-    it 'is the constant receiver, or the enclosing context for any other receiver' do
-      expect(
-        [
-          described_class.singleton_method_receiver(node(:const, nil, :Other), 'A'),
-          described_class.singleton_method_receiver(node(:self), 'A')
-        ]
-      ).to(eq(%w[Other A]))
+    it 'is the receiver itself when it is a constant path or a variable' do
+      receivers = [node(:const, nil, :Other), node(:lvar, :obj), node(:ivar, :@registry)]
+      expect(receivers.map { |receiver| described_class.singleton_method_receiver(receiver, 'A') })
+        .to(eq(%w[Other obj @registry]))
+    end
+
+    it 'is the enclosing context for self and for any other receiver expression' do
+      receivers = [node(:self), node(:send, nil, :target)]
+      expect(receivers.map { |receiver| described_class.singleton_method_receiver(receiver, 'A') }).to(eq(%w[A A]))
     end
   end
 end

@@ -1,0 +1,21 @@
+# Copyright (c) 2026 Vitalii Lazebnyi
+# typed: strict
+# frozen_string_literal: true
+
+# Dependency-floor bundle used by the `dependency-floors` and `test-ruby27` CI jobs: every runtime
+# dependency of the gemspec at exactly the lowest version it allows.
+#   BUNDLE_GEMFILE=gemfiles/minimum.gemfile bundle install
+#   BUNDLE_GEMFILE=gemfiles/minimum.gemfile bundle exec rspec
+# The pins must stay equal to the lower bounds in simplecov-ai.gemspec;
+# spec/quality/gemspec_audit_spec.rb compares them.
+source 'https://rubygems.org'
+
+gemspec path: '..'
+eval_gemfile 'test.gemfile'
+
+# The lowest `parser` the gemspec allows.
+gem 'parser', '3.2.2.3'
+# The lowest `simplecov` the gemspec allows.
+gem 'simplecov', '0.18.3'
+# The lowest `sorbet-runtime` the gemspec allows.
+gem 'sorbet-runtime', '0.5.10499'

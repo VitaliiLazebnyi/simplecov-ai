@@ -67,15 +67,27 @@ module SimpleCov
           # A constant assigned a `Struct.new` / `Class.new` / `Module.new` / `Data.define` block
           # defines an anonymous class bound to that constant, so methods inside the block are
           # attributed to the constant (e.g. `Point#distance`) rather than to the enclosing
-          # lexical scope.
+          # lexical scope. The constant is nested in that scope unless its path is rooted at the
+          # top level (`::Point = Struct.new`).
           sig { params(node: Parser::AST::Node, context: String, kind: MethodKind).returns(Metadata) }
           def self.constant_assignment_metadata(node, context, kind)
             builder = MetaclassResolver.builder_kind(node)
             return [context, nil, kind] unless builder
 
-            name = NodeChildren.symbol_at(node, 1).to_s
-            full_name = nest(context, nest(ReceiverResolver.const_name(NodeChildren.node_at(node, 0)), name))
+            full_name = assigned_name(node, context)
             [full_name, SemanticNode.spanning(node, name: full_name, type: builder), MethodKind::INSTANCE]
+          end
+
+          # The fully qualified name of the constant a `:casgn` node assigns: its own path
+          # (`Registry::Entry = ...`) within the enclosing context.
+          #
+          # @param node [Parser::AST::Node] The :casgn node.
+          # @param context [String] The enclosing scope's name.
+          # @return [String] The name of the constant.
+          sig { params(node: Parser::AST::Node, context: String).returns(String) }
+          def self.assigned_name(node, context)
+            scope = NodeChildren.node_at(node, 0)
+            qualify(context, scope, nest(ReceiverResolver.const_name(scope), NodeChildren.symbol_at(node, 1).to_s))
           end
 
           # A `define_method(:name) do ... end` / `define_singleton_method(:name) { ... }` block with
@@ -105,14 +117,16 @@ module SimpleCov
             receiver_name ? [receiver_name, nil, MethodKind::SINGLETON] : [context, nil, MethodKind::INSTANCE]
           end
 
-          # The metadata of a `class` or `module` definition.
+          # The metadata of a `class` or `module` definition, nested in the enclosing scope unless
+          # its constant path is rooted at the top level (`class ::Foo`).
           #
           # @param node [Parser::AST::Node] The :class or :module node.
           # @param context [String] The enclosing scope's name.
           # @return [Metadata] The nested context, its node and the instance method kind.
           sig { params(node: Parser::AST::Node, context: String).returns(Metadata) }
           def self.class_metadata(node, context)
-            new_context = nest(context, ReceiverResolver.const_name(NodeChildren.node_at(node, 0)))
+            path = NodeChildren.node_at(node, 0)
+            new_context = qualify(context, path, ReceiverResolver.const_name(path))
             [
               new_context,
               SemanticNode.spanning(node, name: new_context, type: node.type.to_s.capitalize),
@@ -147,15 +161,29 @@ module SimpleCov
             context.empty? ? name : "#{context}#{ReceiverResolver::NAMESPACE_SEPARATOR}#{name}"
           end
 
+          # Names a constant defined in a lexical scope: nested in the enclosing context, or on
+          # its own when its path is rooted at the top level (`::Foo`).
+          #
+          # @param context [String] The enclosing scope's name.
+          # @param path [Parser::AST::Node, nil] The scope the definition spells out, if any.
+          # @param name [String] The constant path as written, without a leading `::`.
+          # @return [String] The fully qualified name.
+          sig { params(context: String, path: T.nilable(Parser::AST::Node), name: String).returns(String) }
+          def self.qualify(context, path, name)
+            ReceiverResolver.rooted?(path) ? name : nest(context, name)
+          end
+
           private_class_method :definition_metadata,
             :assignment_metadata,
             :constant_assignment_metadata,
+            :assigned_name,
             :block_metadata,
             :singleton_class_metadata,
             :class_metadata,
             :method_metadata,
             :singleton_method_metadata,
-            :nest
+            :nest,
+            :qualify
         end
       end
     end

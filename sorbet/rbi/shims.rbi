@@ -22,3 +22,11 @@ module Coverage
   sig { params(mode: Symbol).returns(T::Boolean) }
   def self.supported?(mode); end
 end
+
+# JRuby's proxy of java.lang.StackOverflowError, which lib/simplecov-ai/stack_overflow.rb
+# references on JRuby only (no other engine defines the Java namespace).
+module Java
+  module JavaLang
+    class StackOverflowError; end
+  end
+end

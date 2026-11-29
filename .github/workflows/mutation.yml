@@ -31,7 +31,7 @@ jobs:
       contents: read
     steps:
       - name: Harden the runner
-        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a  # v2.22.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c  # v2.23.0
         with:
           egress-policy: block
           disable-telemetry: true
@@ -49,17 +49,17 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # Held at Ruby 3.3.13 (script/outdated_holds.yml): mutant requires `parser/current`, and the
-      # newest parser gem only has a grammar for Ruby 3.3, warning on every Ruby but 3.3.13. The
+      # Held at Ruby 3.3.14 (script/outdated_holds.yml): mutant requires `parser/current`, and the
+      # newest parser gem only has a grammar for Ruby 3.3, warning on every Ruby but 3.3.14. The
       # mutation bundle is resolved for that Ruby, so the lockfile is deleted first.
       - name: Resolve the bundle for the mutation Ruby
         run: rm -f Gemfile.lock
-      - uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199  # v1.338.0
+      - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f  # v1.345.0
         with:
-          ruby-version: 3.3.13
+          ruby-version: 3.3.14
           bundler-cache: true
       - name: Check the Ruby version
-        run: script/check_ruby.sh 3.3.13
+        run: script/check_ruby.sh 3.3.14
       - name: Turn on every Ruby warning for the remaining steps
         run: echo "RUBYOPT=$(ruby script/rubyopt.rb)" >> "${GITHUB_ENV}"
       # Every subject, every time: a full run takes minutes. Any alive mutation fails the build.
@@ -76,7 +76,7 @@ jobs:
       contents: read
     steps:
       - name: Harden the runner
-        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a  # v2.22.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c  # v2.23.0
         with:
           egress-policy: block
           disable-telemetry: true

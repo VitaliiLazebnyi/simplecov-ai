@@ -325,17 +325,65 @@ RSpec.describe(SimpleCov::Formatter::AIFormatter::MarkdownBuilder) do
       end
     end
 
-    def section_headings(digest, section)
-      (digest[/## #{section}.*?(?=\n## |\z)/m] || '').scan(/^### /).size
+    # The file blocks a section holds in full: a block the budget cut short ends in the line
+    # counting what was left out of its last node.
+    def complete_blocks(digest, section)
+      blocks = (digest[/## #{section}.*?(?=\n## |\z)/m] || '').split(/^### /).drop(1)
+      blocks.count { |block| !block.include?('**Truncated:**') }
     end
 
     it 'never exceeds the configured ceiling and closes with a single notice naming what was left out' do
       config.max_file_size_kb = 1
       digest = digest_for(bulky_result)
-      omitted_deficits = 3 - section_headings(digest, 'Coverage Deficits')
-      omitted_bypasses = 2 - section_headings(digest, 'Ignored Coverage Bypasses')
+      omitted_deficits = 3 - complete_blocks(digest, 'Coverage Deficits')
+      omitted_bypasses = 2 - complete_blocks(digest, 'Ignored Coverage Bypasses')
       expect([digest.bytesize <= 1000, digest.lines.last(2).join])
         .to(eq([true, expected_notice(omitted_deficits, omitted_bypasses)]))
+    end
+
+    it 'cuts the node that no longer fits to its heading and the count of what was left out' do
+      config.max_file_size_kb = 1
+      bulky_paths = bulky_result.files.first(3).map!(&:filename)
+      deficits_only = result_for(bulky_paths.to_h { |path| [path, { 'lines' => [1, 1, 0, nil, nil] }] })
+      expect(digest_for(deficits_only)).to(eq(expected_header('FAILED', '66.6%', '100.0%') + <<~MARKDOWN))
+        ## Coverage Deficits
+
+        ### `bulky1.rb`
+        - `Bulky1#work`
+          - **Line Deficit:** [L3] `@value1 = '#{'a' * 300}'`
+
+        ### `bulky2.rb`
+        - `Bulky2#work`
+          - **Truncated:** 1 more item(s) of this node omitted (size limit).
+
+        #{expected_notice(2, 0).chomp}
+      MARKDOWN
+    end
+
+    # A never-loaded file whose code sits in one scope: the lowest-coverage file, so it comes
+    # first, and its only node is larger than the whole budget.
+    context 'when the first node of the lowest-coverage file is larger than the whole budget' do
+      let(:oversized_result) do
+        statements = (1..40).map { |step| "  step_#{step + 10}\n" }
+        huge_path = write_source(tmpdir, 'huge.rb', "def migrate\n#{statements.join}end\n")
+        small_path = write_source(tmpdir, 'small.rb', "def tiny\n  :tiny\nend\n")
+        result_for(huge_path => { 'lines' => [1, *Array.new(40, 0), nil] }, small_path => { 'lines' => [1, 0, nil] })
+      end
+
+      it 'lists the deficits of that node that fit and counts the rest, instead of an empty report' do
+        config.max_file_size_kb = 1
+        listed = (11..20).map { |step| "  - **Line Deficit:** [L#{step - 9}] `step_#{step}`\n" }
+        expect(digest_for(oversized_result)).to(eq(expected_header('FAILED', '4.6%', '100.0%') + <<~MARKDOWN))
+          ## Coverage Deficits
+
+          ### `huge.rb`
+          - `Object#migrate`
+          #{listed.join.chomp}
+            - **Truncated:** 30 more item(s) of this node omitted (size limit).
+
+          #{expected_notice(2, 0).chomp}
+        MARKDOWN
+      end
     end
 
     it 'still lists the lowest-coverage file first when truncating' do
@@ -352,7 +400,7 @@ RSpec.describe(SimpleCov::Formatter::AIFormatter::MarkdownBuilder) do
       bulky_paths = bulky_result.files.first(3).map!(&:filename)
       deficits_only = result_for(bulky_paths.to_h { |path| [path, { 'lines' => [1, 1, 0, nil, nil] }] })
       digest = digest_for(deficits_only)
-      omitted = 3 - section_headings(digest, 'Coverage Deficits')
+      omitted = 3 - complete_blocks(digest, 'Coverage Deficits')
       expect(digest.lines.last(2).join).to(eq(expected_notice(omitted, 0)))
     end
 
@@ -360,7 +408,7 @@ RSpec.describe(SimpleCov::Formatter::AIFormatter::MarkdownBuilder) do
       config.max_file_size_kb = 1
       config.include_bypasses = false
       digest = digest_for(bulky_result)
-      omitted = 3 - section_headings(digest, 'Coverage Deficits')
+      omitted = 3 - complete_blocks(digest, 'Coverage Deficits')
       expect(digest.lines.last(2).join).to(eq(expected_notice(omitted, 0)))
     end
 
@@ -382,7 +430,7 @@ RSpec.describe(SimpleCov::Formatter::AIFormatter::MarkdownBuilder) do
       config.max_file_size_kb = 1
       bypass_only = result_for(bypass_paths(30).to_h { |path| [path, { 'lines' => [1, nil, 1, 1, nil, nil, nil] }] })
       digest = digest_for(bypass_only)
-      omitted_bypasses = 30 - section_headings(digest, 'Ignored Coverage Bypasses')
+      omitted_bypasses = 30 - complete_blocks(digest, 'Ignored Coverage Bypasses')
       expect([digest.bytesize <= 1000, digest.lines.last(2).join]).to(eq([true, expected_notice(0, omitted_bypasses)]))
     end
   end

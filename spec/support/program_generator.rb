@@ -203,18 +203,13 @@ class ProgramGenerator
       )
     end
 
-    # A singleton definition on a local variable is attributed to the lexical context.
+    # A singleton definition on a local variable is attributed to that variable, as the methods
+    # of a singleton class opened on it are.
     sig { params(scope: Scope, depth: Integer).void }
     def emit_lvar_singleton(scope, depth)
       @generator.emit_text(depth, 'holder = Object.new')
       name = @generator.pick(METHOD_NAMES)
-      @generator.emit_node(
-        "def holder.#{name}",
-        scope.method_name(name, true),
-        'Singleton Method',
-        scope.method_body,
-        depth
-      )
+      @generator.emit_node("def holder.#{name}", "holder.#{name}", 'Singleton Method', scope.method_body, depth)
     end
 
     # A block keeps the lexical scope (and its method-body restriction) for its children.

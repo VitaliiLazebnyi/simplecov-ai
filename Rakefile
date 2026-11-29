@@ -38,6 +38,25 @@ DEBRIDE_ALLOWED = {
   'report_path_configured?' => 'public API of Configuration',
   'string_value' => 'called by the parser builder LenientLiterals is extended onto'
 }.freeze
+# The `gem` command on the running Ruby itself, whatever `gem` the PATH resolves to: a version
+# manager's shim would not find its Ruby from the empty home directory `rake build` runs it with.
+GEM_COMMAND = 'require "rubygems/gem_runner"; Gem::GemRunner.new.run(ARGV)'
+# The environment of a child Ruby that runs without Bundler but with the same warning flags:
+# `bundle exec` appends `-rbundler/setup` to RUBYOPT (and RubyGems >= 3.6 loads the file
+# BUNDLER_SETUP names). `gem build` needs no gem of the bundle, and with the empty home directory
+# `rake build` gives it, Bundler would no longer find gems installed below the real one
+# (`gem install --user-install`) or a bundle path set in ~/.bundle/config.
+UNBUNDLED = T.let(
+  {
+    'RUBYOPT' => ENV.fetch('RUBYOPT', '').split.grep_v(%r{bundler/setup}).join(' '),
+    'BUNDLER_SETUP' => nil,
+    'BUNDLE_GEMFILE' => nil
+  }.freeze,
+  T::Hash[String, T.nilable(String)]
+)
+# Whether the build is to be signed (see the gemspec); the signing key is then read from the real
+# home directory.
+SIGNED_BUILD = T.let(!ENV['SIMPLECOV_AI_SIGN'].to_s.empty?, T::Boolean)
 # Docker images the `check:*` tasks run the suite in through bin/check-ruby. The official jruby
 # image ships no C compiler, which prism (pulled in through parser's dependents) needs to build,
 # so the JRuby task installs one before `bundle install`.
@@ -139,8 +158,17 @@ desc 'Build the gem strictly (warnings are fatal), then install and require it f
 task :build do
   gemspec = Gem::Specification.load('simplecov-ai.gemspec')
   gem_file = "#{gemspec.name}-#{gemspec.version}.gem"
-  sh 'gem', 'build', 'simplecov-ai.gemspec', '--strict'
-  sh 'gem', 'specification', gem_file, 'version'
+  Dir.mktmpdir('simplecov-ai-home') do |empty_home|
+    # RubyGems signs with ~/.gem/gem-private_key.pem whenever that file exists, even though the
+    # gemspec asked for nothing, and crashes or signs wrongly when that key belongs to a different
+    # certificate. An empty home directory keeps "unsigned" true on every machine, without the
+    # gemspec redefining RubyGems' key lookups for every process that evaluates it.
+    build_environment = SIGNED_BUILD ? {} : UNBUNDLED.merge('HOME' => empty_home)
+    sh build_environment, Gem.ruby, '-e', GEM_COMMAND, 'build', 'simplecov-ai.gemspec', '--strict'
+  end
+  # Without Bundler as well: `gem` loads RubyGems' own YAML serializer, which redefines the one
+  # a Bundler newer than the Ruby's RubyGems has already loaded (a warning under `-w`).
+  sh UNBUNDLED, 'gem', 'specification', gem_file, 'version'
   Dir.mktmpdir('simplecov-ai-smoke') do |gem_home|
     # Drop Bundler's environment so the smoke test sees only the freshly installed gem.
     clean_env = {

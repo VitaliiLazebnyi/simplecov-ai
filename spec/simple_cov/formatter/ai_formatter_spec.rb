@@ -215,6 +215,39 @@ RSpec.describe(SimpleCov::Formatter::AIFormatter, mutant_expression: MutantScope
       end
     end
 
+    # A left-nested chain of thousands of operators overflows the recursion of Prism's translation
+    # layer: a real stack overflow (SystemStackError, or the Java error on JRuby), which is an
+    # Exception, not a StandardError. The `parser` gem's own grammars do not recurse and parse
+    # it, and so the file is resolved like any other.
+    context 'when a deficit file nests an expression deeper than the stack allows' do
+      let(:deep_source) { "def deep\n  #{Array.new(20_000, '1').join(' + ')}\nend\n\ndef missed\n  :missed\nend\n" }
+      let(:deep_path)   { write_source(tmpdir, 'deep.rb', deep_source)                                             }
+
+      # Asked of the selected grammar instead of parsing the chain a second time: TruffleRuby
+      # does not always survive that overflow.
+      def backend_parses?
+        !described_class::ASTResolver::ParserBackend::GRAMMAR.name.start_with?('Prism::')
+      end
+
+      def expected_entry
+        return "- `Object#missed`\n" if backend_parses?
+
+        "  - **ERROR:** AST Parsing Failed. Showing raw line numbers instead.\n"
+      end
+
+      it 'resolves that file, or degrades it to raw line numbers where the parser backend overflows' do
+        digest = format_and_read(result_for(deep_path => { 'lines' => [1, 1, nil, nil, 1, 0, nil] }))
+        expect(digest).to(eq(expected_header('FAILED', '75.0%', '100.0%') + <<~MARKDOWN))
+          ## Coverage Deficits
+
+          ### `deep.rb`
+          #{expected_entry.chomp}
+            - **Line Deficit:** [L6] `:missed`
+
+        MARKDOWN
+      end
+    end
+
     context 'with a branch SimpleCov recorded beyond the end of the file (a file that shrank)' do
       let(:stale_result) do
         stale_arm = { multiline_branch_descriptor(:then, 1, 99, 100) => 0 }
@@ -402,6 +435,148 @@ RSpec.describe(SimpleCov::Formatter::AIFormatter, mutant_expression: MutantScope
         expect(capture_streams { formatter.format(calc_result) })
           .to(eq(['', "AI coverage digest could not be written to #{report_path} (closed stream)\n"]))
       end
+    end
+  end
+
+  # The last resort behind the file-level guards: whatever else fails while the digest is built
+  # or delivered is reported, never raised into SimpleCov's at_exit hook.
+  describe 'a failure no file-level guard contains' do
+    let(:builder_class) { described_class::MarkdownBuilder }
+
+    # An error with a backtrace of its own: `raise` keeps a backtrace that is already set, so the
+    # expected message holds no path of this machine.
+    def failure(error_class, message)
+      error_class.new(message).tap { |error| error.set_backtrace(%w[lib/header.rb:42 lib/builder.rb:7]) }
+    end
+
+    def expected_message(summary)
+      "AI coverage digest could not be generated (#{summary})\n  lib/header.rb:42\n  lib/builder.rb:7\n"
+    end
+
+    def fail_the_build_with(error)
+      allow(builder_class).to(receive(:new).and_raise(error))
+    end
+
+    it 'reports a stack overflow with its backtrace on STDERR, prints nothing on STDOUT and does not raise' do
+      fail_the_build_with(failure(SystemStackError, 'stack level too deep'))
+      expect(capture_streams { formatter.format(calc_result) })
+        .to(eq(['', expected_message('SystemStackError: stack level too deep')]))
+    end
+
+    it 'reports any other error of the report the same way' do
+      fail_the_build_with(failure(Encoding::CompatibilityError, 'incompatible encodings'))
+      expect(capture_streams { formatter.format(calc_result) })
+        .to(eq(['', expected_message('Encoding::CompatibilityError: incompatible encodings')]))
+    end
+
+    # JRuby raises a JVM stack overflow as a Java error that is no StandardError; a stand-in that
+    # is none either shows that the guard lists every error of StackOverflow::ERRORS.
+    it 'reports an overflow error of the engine that is neither a StandardError nor a SystemStackError' do
+      engine_error = stub_const('EngineStackOverflow', Class.new(ScriptError))
+      stub_const("#{described_class}::StackOverflow::ERRORS", [SystemStackError, engine_error])
+      fail_the_build_with(failure(engine_error, 'JVM stack exhausted'))
+      expect(capture_streams { formatter.format(calc_result) })
+        .to(eq(['', expected_message('EngineStackOverflow: JVM stack exhausted')]))
+    end
+
+    it 'reports an error without a backtrace on one line' do
+      fail_the_build_with(failure(TypeError, 'no implicit conversion').tap { |error| error.set_backtrace([]) })
+      expect(capture_streams { formatter.format(calc_result) })
+        .to(eq(['', "AI coverage digest could not be generated (TypeError: no implicit conversion)\n"]))
+    end
+
+    # The reader of the report is an agent that never sees STDERR: a digest left over from an
+    # earlier run would be acted on as if it described this one.
+    context 'when an earlier run left its digest at the destination' do
+      before do
+        capture_streams { formatter.format(calc_result) }
+        fail_the_build_with(failure(NoMethodError, "undefined method 'render'"))
+      end
+
+      it 'replaces that digest with a notice that this run produced none' do
+        capture_streams { formatter.format(calc_result) }
+        expect(File.read(report_path)).to(eq(expected_failure_notice))
+      end
+
+      it 'announces nothing on STDOUT, and echoes nothing when output_to_console is on' do
+        config.output_to_console = true
+        expect(capture_streams { formatter.format(calc_result) })
+          .to(eq(['', expected_message("NoMethodError: undefined method 'render'")]))
+      end
+    end
+
+    context 'when the notice replacing the digest cannot be written either' do
+      let(:blocking_file) { File.join(tmpdir, 'blocker')          }
+      let(:report_path)   { File.join(blocking_file, 'report.md') }
+
+      before do
+        File.write(blocking_file, '')
+        fail_the_build_with(failure(TypeError, 'no implicit conversion'))
+      end
+
+      it 'reports both failures on STDERR and does not raise' do
+        _stdout, stderr = capture_streams { formatter.format(calc_result) }
+        expect(stderr).to(
+          start_with(expected_message('TypeError: no implicit conversion'))
+                    .and(match(/^AI coverage digest could not be written to #{Regexp.escape(report_path)} \(.+\)\n\z/))
+        )
+      end
+    end
+
+    # SimpleCov creates its coverage directory when asked for the path, which the default
+    # destination is derived from: the failure report must not raise while it looks for the
+    # report to replace.
+    context 'when the destination of the notice cannot even be determined' do
+      before do
+        described_class.reset_configuration!
+        allow(SimpleCov).to(receive(:coverage_path).and_raise(Errno::EACCES, 'coverage'))
+        fail_the_build_with(failure(TypeError, 'no implicit conversion'))
+      end
+
+      it 'reports both failures on STDERR and does not raise' do
+        expect(capture_streams { formatter.format(calc_result) }).to(
+          eq(
+            [
+              '',
+              "#{expected_message('TypeError: no implicit conversion')}" \
+                "AI coverage digest could not be written to its destination (Permission denied - coverage)\n"
+                    ]
+          )
+        )
+      end
+    end
+
+    # The digest is on disk before it is announced: a failure after the write (STDOUT closed
+    # underneath the announcement) is reported, and the report of this run stays.
+    context 'when the digest is written but cannot be announced' do
+      # One instance for the stub and the call (the group's `formatter` builds a new one each time).
+      let(:formatter) { described_class.new }
+
+      before { allow(formatter).to(receive(:puts).and_raise(failure(Errno::EPIPE, 'STDOUT'))) }
+
+      it 'reports the error on STDERR and does not raise' do
+        expect(capture_streams { formatter.format(calc_result) })
+          .to(eq(['', expected_message('Errno::EPIPE: Broken pipe - STDOUT')]))
+      end
+
+      it 'leaves the digest of this run at the destination' do
+        capture_streams { formatter.format(calc_result) }
+        expect(File.read(report_path)).to(eq(expected_calc_digest))
+      end
+
+      it 'reports an overflow error of the engine the same way' do
+        engine_error = stub_const('EngineStackOverflow', Class.new(ScriptError))
+        stub_const("#{described_class}::StackOverflow::ERRORS", [SystemStackError, engine_error])
+        allow(formatter).to(receive(:puts).and_raise(failure(engine_error, 'JVM stack exhausted')))
+        expect(capture_streams { formatter.format(calc_result) })
+          .to(eq(['', expected_message('EngineStackOverflow: JVM stack exhausted')]))
+      end
+    end
+
+    it 'lets an interrupt through' do
+      allow(builder_class).to(receive(:new).and_raise(Interrupt))
+      expect { formatter.format(calc_result) }
+        .to(raise_error(Interrupt))
     end
   end
 

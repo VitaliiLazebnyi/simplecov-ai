@@ -22,9 +22,71 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`VERSION`, the `Configuration::DEFAULT_*` defaults and `Configuration::VALID_GRANULARITIES`,
   `Constants::PERFECT_COVERAGE_PERCENT`, the report templates) stay public; the implementation
   details of the resolver and the report builder are now `private_constant`.
+- **Dependency floors that hold.** The runtime dependencies now start at the lowest releases the
+  gem works with: `parser >= 3.2.2.3` (the first release that declares `racc`; an older one fails
+  at `require 'parser'` under Bundler on Ruby >= 3.3) and `sorbet-runtime >= 0.5.10499` (releases
+  before `0.5.5845` fail to load on Ruby >= 3.0 or reject the gem's own signatures, and up to
+  `0.5.10488` every one prints warnings of its own under `ruby -w`: thousands of "instance
+  variable not initialized" lines per run on Ruby 2.7, redefined `T::Struct` serializers on every
+  Ruby). The previous floors, `parser >= 3.1.0` and `sorbet-runtime >= 0.5`, could be resolved but
+  not run. `simplecov` now
+  starts at `0.18.3` instead of `0.18`: `0.18.0`–`0.18.2` return a source as raw bytes, so a file
+  with a non-UTF-8 `# encoding:` comment could not be reported. CI runs the suite on a bundle
+  pinned to the three floors (`gemfiles/minimum.gemfile`) on Ruby 2.7, 3.3 and 4.0.
+- **Ruby 3.0 and 3.1 are tested.** Both were inside the supported range but in no CI job; the
+  suite now runs on them as well.
+- **`def obj.name` is named after `obj`.** A singleton method defined on a local or instance
+  variable is reported as `obj.name` / `@ivar.name`, like the methods of `class << obj`; it used
+  to be attributed to the enclosing class (`Holder.name`).
+- **The gemspec has no side effects.** Evaluating it no longer redefines
+  `Gem.default_key_path` / `Gem.default_cert_path` for the whole process (Bundler evaluates it for
+  a `git:` or `path:` dependency), and `openssl` is only required for a signed build. `rake build`
+  keeps an unsigned build unsigned on a machine with a `~/.gem` signing key by running `gem build`
+  with an empty home directory.
+
+### Fixed
+
+- **A deeply nested expression no longer fails a passing test run.** A file holding an expression
+  nested deeper than the stack allows (a generated `a + b + c ...` chain of a few thousand terms)
+  raised `SystemStackError` (on JRuby `java.lang.StackOverflowError`) out of SimpleCov's `at_exit`
+  hook: the run exited 1 and no report was written. The resolver's own walk of the syntax tree no
+  longer recurses, so such a file is resolved like any other when the parser gets through it (the
+  `parser` gem's grammars do); where the parser itself overflows the stack (Prism's translation
+  layer), the file is listed with its raw line numbers under the `AST Parsing Failed` notice.
+- **No other failure of the report fails a passing test run, and none goes unnoticed.** An error
+  nothing else contained is printed on STDERR as
+  `AI coverage digest could not be generated (<error class>: <message>)` with its backtrace
+  instead of being raised, and the report file is replaced by a notice with `**Status:** ERROR`,
+  so the digest of an earlier run is not left on disk to be read as the current one.
+- **One oversized node no longer empties the report.** When the first node of the lowest-coverage
+  file was larger than `max_file_size_kb` (a never-loaded file whose code sits in one block or
+  method), nothing at all was listed and the truncation notice pointed at deficits "above" that
+  were not there. A node that does not fit is now cut to its heading and the deficits that fit,
+  closed by `**Truncated:** N more item(s) of this node omitted (size limit).` (Only when not even
+  the file heading and the node heading fit, with a path of several hundred bytes in a budget of 1 to
+  3 kB, is nothing listed.)
+- **Line endings can no longer break out of a code span.** A newline in a
+  `define_method("...")` name or in a file name, or a bare carriage return in a source line, ended
+  the list item and let the rest be read as Markdown blocks (a heading, a task item). Every run of
+  line feeds and carriage returns inside a quoted value is now shown as one space, and so are the
+  other line breaks of Unicode (vertical tab, form feed, U+0085, U+2028, U+2029).
+- **Branch snippets of non-UTF-8 sources.** Ruby records branch columns as byte offsets into the
+  stored file, so in a file with another `# encoding:` every non-ASCII character before a branch
+  shifted the quoted arm (`s : :no` instead of `:no_way`). A branch on a line whose stored bytes
+  differ from the UTF-8 text now quotes its whole line.
+- **Definitions rooted at the top level.** `class ::Foo`, `module ::Foo::Bar` and
+  `::Foo = Struct.new do ... end` written inside a namespace are named `Foo`, not
+  `Namespace::Foo`.
 
 ### Development
 
+- The release job no longer installs the development bundle next to the signing key and the
+  RubyGems OIDC token, refuses a tag whose commit is not on `main`, and can be re-run after a
+  partial failure: a version already on RubyGems is neither pushed nor attested again (the
+  published gem, verified against the provenance the first attempt attested, becomes the release
+  asset) and an existing GitHub release is kept. `lib/simplecov-ai/version.rb` requires nothing,
+  so the job can read the version before any gem is installed; a spec runs the job's command on a
+  Ruby without gems.
 - The strictest settings of every tool, on every file type: RuboCop with every cop of RuboCop and
   its plugins enabled (`EnabledByDefault`, plus `rubocop-yard`), each cop that stays off documented
   with what it contradicts; every Ruby command run with `-w -W:deprecated -W:performance`;
@@ -44,6 +106,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   1.8.13; `ruby/setup-ruby` 1.338.0, `github/codeql-action` 4.39.3, `crate-ci/typos` 1.52.0,
   zizmorcore/zizmor-action 0.8.1, Semgrep 1.184.0, JRuby 10.1.3.0 in CI and `jruby:10.1` for
   `rake check:jruby`.
+- Dependencies updated to their newest releases (2026-11-29): Ruby 4.0.10 and 3.3.14 (the
+  latter for mutation testing, with `parser` 3.3.14.0); RuboCop 1.93.0, `rubocop-ast` 1.54.0,
+  `rubocop-rspec` 3.11.0, `rubocop-yard` 1.4.0, Sorbet 0.6.13729, spoom 1.8.14, YARD 0.9.46, kramdown
+  2.6.1, flay 2.14.5, flog 4.10.0, Bundler 4.1.1; `step-security/harden-runner` 2.23.0,
+  `ruby/setup-ruby` 1.345.0, `github/codeql-action` 4.39.5, `ossf/scorecard-action` 2.6.0,
+  `actions/dependency-review-action` 5.0.1, `rubygems/configure-rubygems-credentials` 2.2.0,
+  `crate-ci/typos` 1.52.2, Semgrep 1.187.0; rumdl 0.3.9, zizmor 1.33.1, PyYAML 6.0.4. The warning
+  exemptions for kramdown and for YARD's Markdown helper are gone: their new releases no longer
+  warn.
+- The CI job names carry the patch release of their Ruby, and the ruleset of `main` requires
+  checks by name, so the jobs behind a required name stay on that Ruby (3.3.13, 3.4.12 and 4.0.9
+  in the test, Windows and SimpleCov jobs) as documented holds in `script/outdated_holds.yml`.
+  `rake outdated` reads the ruleset and fails a hold as stale once its check is no longer
+  required. It also checks the first and the last Ruby of a `ruby: [...]` matrix now, which its
+  parsing used to drop.
 - Stricter still, matching the strictest settings of the sibling repositories:
   `RSpec/AlignRightLetBrace` is on; Sorbet checks `spec/` as well, with `spec_helper.rb` and
   `spec/support/` at `strict`; Reek, Flay, Flog and debride check `script/`, the `Rakefile`, the

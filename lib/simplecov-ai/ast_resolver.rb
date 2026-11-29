@@ -13,6 +13,7 @@ require_relative 'ast_resolver/parser_backend'
 require_relative 'ast_resolver/receiver_resolver'
 require_relative 'ast_resolver/semantic_node'
 require_relative 'line_span'
+require_relative 'stack_overflow'
 
 module SimpleCov
   module Formatter
@@ -24,6 +25,17 @@ module SimpleCov
       # patching test coverage.
       class ASTResolver
         extend T::Sig
+
+        # A node {#traverse} still has to visit, with the context and the method kind of the
+        # lexical scope it sits in.
+        Visit = T.type_alias { [Parser::AST::Node, String, MethodKind] }
+        private_constant(:Visit)
+        # The nodes {#traverse} still has to visit, the next one last.
+        Pending = T.type_alias { T::Array[Visit] }
+        private_constant(:Pending)
+        # The semantic nodes {#traverse} found, in pre-order.
+        Found = T.type_alias { T::Array[SemanticNode] }
+        private_constant(:Found)
 
         # Orchestrates the initial mapping algorithm on a target file to extract structural
         # metadata. The first node is always the synthetic root scope (`main`) spanning the
@@ -44,7 +56,11 @@ module SimpleCov
         end
 
         # {resolve} for the formatter, which degrades a file it cannot resolve to its raw line
-        # numbers instead of failing the report.
+        # numbers instead of failing the report. An expression nested deeper than the stack
+        # allows (a generated `a + b + c ...` chain of thousands of terms) overflows the
+        # recursion of the parser backend with a stack overflow ({StackOverflow::ERRORS}) - an
+        # `Exception` a `StandardError` rescue lets through - and counts as a file that cannot be
+        # parsed. ({#traverse} itself keeps its own stack on the heap and cannot overflow.)
         #
         # @param file_path [String] The absolute path to the Ruby script to parse.
         # @return [Array<SemanticNode>, nil] The nodes, or nil when the file cannot be read or
@@ -52,7 +68,7 @@ module SimpleCov
         sig { params(file_path: String).returns(T.nilable(T::Array[SemanticNode])) }
         def self.try_resolve(file_path)
           resolve(file_path)
-        rescue StandardError
+        rescue StandardError, *StackOverflow::ERRORS
           nil
         end
 
@@ -69,8 +85,16 @@ module SimpleCov
           source.valid_encoding? ? source : source.force_encoding(Encoding::BINARY)
         end
 
-        # Recursively navigates an abstract node hierarchy, building SemanticNodes mappings
-        # around modules, classes, singleton, and instance methods while aggregating parent paths.
+        sig { void }
+        def initialize
+          @pending = T.let([], Pending)
+        end
+
+        # Walks an abstract node hierarchy in pre-order, building SemanticNodes mappings around
+        # modules, classes, singleton, and instance methods while aggregating parent paths. The
+        # nodes still to visit are kept on a stack of their own, not on the call stack, so the
+        # depth of the tree (a chain of thousands of operators nests as deep as it is long) never
+        # overflows the walk.
         #
         # @param node [Parser::AST::Node] The root AST node from which traversal executes.
         # @param context [String] An accumulated identifier linking namespaces to inner entities.
@@ -81,11 +105,27 @@ module SimpleCov
           params(node: T.nilable(Parser::AST::Node), context: String, kind: MethodKind).returns(T::Array[SemanticNode])
         end
         def traverse(node, context = '', kind: MethodKind::INSTANCE)
-          return [] unless node
+          @pending = [[node, context, kind]] if node
+          found = T.let([], Found)
+          while (visit = @pending.pop)
+            found.concat(expand(*visit))
+          end
+          found
+        end
 
+        private
+
+        # Classifies one node and queues its children, the first on top, to be visited next.
+        #
+        # @param node [Parser::AST::Node] The node to visit.
+        # @param context [String] The context of the lexical scope the node sits in.
+        # @param kind [MethodKind] The method kind of that scope.
+        # @return [Array<SemanticNode>] The semantic node the AST node defines, if any.
+        sig { params(node: Parser::AST::Node, context: String, kind: MethodKind).returns(T::Array[SemanticNode]) }
+        def expand(node, context, kind)
           child_context, semantic_node, child_kind = NodeClassifier.classify(node, context, kind)
-          nested = NodeChildren.nodes(node).flat_map { |child| traverse(child, child_context, kind: child_kind) }
-          [semantic_node].compact + nested
+          NodeChildren.nodes(node).reverse_each { |child| @pending.push([child, child_context, child_kind]) }
+          [semantic_node].compact
         end
       end
     end

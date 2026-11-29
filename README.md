@@ -15,8 +15,9 @@ expression.
   `Module::Class#method` for instance methods, `Module::Class.method` for singleton methods
   (`def self.x`, `class << self`), constants bound to `Struct.new`, `Class.new`, `Module.new` or
   `Data.define` blocks (`Point#distance`), `define_method` / `define_singleton_method` blocks with
-  a literal name, and `class << obj` singleton classes opened on a variable or constant
-  (`obj.name`, `@ivar.name`, `Foo::Bar.name`). A method defined at the top level is `Object#name`
+  a literal name, and `class << obj` singleton classes or `def obj.name` definitions on a variable
+  or constant (`obj.name`, `@ivar.name`, `Foo::Bar.name`). A definition rooted at the top level
+  (`class ::Foo` inside a namespace) is `Foo`. A method defined at the top level is `Object#name`
   (Ruby adds it to `Object`, which is how SimpleCov's method coverage names it too) and a top-level
   `def self.x` is `main.x`; any other code outside a class or method belongs to `main`, the root
   scope of the file.
@@ -35,7 +36,7 @@ expression.
 
 - **Ruby** 2.7 through 4.0 (MRI). JRuby and TruffleRuby run the formatter but implement no branch
   coverage, so only line deficits are reported there and the header shows `N/A` for branches.
-- **SimpleCov** `>= 0.18, < 2.0`. Branch coverage needs `enable_coverage :branch`. Method
+- **SimpleCov** `>= 0.18.3, < 2.0`. Branch coverage needs `enable_coverage :branch`. Method
   coverage and `# simplecov:disable` directives are SimpleCov 1.x features; on older releases they
   are neither measured nor reported.
 
@@ -223,8 +224,17 @@ SimpleCov 1.x itself deprecates `# :nocov:` in favour of `# simplecov:disable` /
 ### Size ceiling
 
 `max_file_size_kb` bounds the written file. Both sections are filled lowest-coverage file first,
-one semantic node at a time, until the next node would no longer fit; a single notice then closes
-the report. With a 1 kB limit the sample above ends in:
+one semantic node at a time, until the next node would no longer fit. That node is cut to its
+heading and the entries that still fit, followed by a line counting the rest, so a single node
+larger than the whole limit still shows where to start:
+
+```md
+- `Object#migrate`
+  - **Line Deficit:** [L2] `step_one`
+  - **Truncated:** 39 more item(s) of this node omitted (size limit).
+```
+
+A single notice then closes the report. With a 1 kB limit the sample above ends in:
 
 ```md
 > **[WARNING] TRUNCATION NOTIFICATION:**
@@ -248,18 +258,28 @@ to STDERR.
 
 ## Error handling
 
-Reporting is best-effort and never aborts a passing test run. A file the parser cannot process is
-listed with its raw line numbers under an `AST Parsing Failed` notice while the other files are
-resolved normally. Sources are read as bytes and decoded per their `# encoding:` magic comment or
-byte-order mark, string literals whose escapes are invalid in UTF-8 (`"\xf0-\xff"`) are accepted
-as MRI accepts them, and a file that cannot be read at all is reported without snippets (each
-shown as a code span holding one space). Branch column data that a SimpleCov version does not
-provide degrades to full-line snippets. Snippets, names, paths and directive comments are rendered
-as code spans that stay intact whatever characters they contain (see `SECURITY.md`). If the
-report itself cannot be written — a `report_path` whose parent is a regular file, a read-only or
-full disk — the formatter prints `AI coverage digest could not be written to <path> (<error>)` on
-STDERR, still echoes the digest when `output_to_console` is set, and does not raise from
-SimpleCov's `at_exit` hook.
+Reporting is best-effort and never aborts a passing test run. A file the parser cannot process —
+invalid Ruby, or an expression nested so deep that the parser overflows the stack, such as a
+generated chain of thousands of operators — is listed with its raw line numbers under an `AST Parsing Failed` notice
+while the other files are resolved normally. Sources are read as bytes and decoded per their
+`# encoding:` magic comment or byte-order mark, string literals whose escapes are invalid in UTF-8
+(`"\xf0-\xff"`) are accepted as MRI accepts them, and a file that cannot be read at all is reported
+without snippets (each shown as a code span holding one space). Branch column data that a SimpleCov
+version does not provide degrades to full-line snippets, and so does a branch on a line with
+non-ASCII characters in a source that is not stored as UTF-8, where Ruby's byte offsets do not
+address the decoded text. Snippets, names, paths and directive comments are rendered as code spans
+that stay intact whatever characters they contain: a line ending inside one (a newline in a
+`define_method("...")` name, a bare carriage return in a source line, a Unicode line or paragraph
+separator) is shown as a space (see
+`SECURITY.md`). If the report itself cannot be written — a `report_path` whose parent is a regular
+file, a read-only or full disk — the formatter prints
+`AI coverage digest could not be written to <path> (<error>)` on STDERR, still echoes the digest
+when `output_to_console` is set, and does not raise from SimpleCov's `at_exit` hook. Any other
+failure of the report itself — a defect of the formatter included — is not raised either: STDERR
+gets `AI coverage digest could not be generated (<error class>: <message>)` followed by the
+backtrace (its first 30 frames), which is what a bug report needs. When the digest could not be
+built, the report file is replaced by a short notice with `**Status:** ERROR`, so the digest of an
+earlier run is never left to be read as this run's.
 
 One limitation: nodes are resolved by line, so two definitions on one line
 (`def a; 1; end; def b; 2; end`) both resolve to the line's last node; a method deficit keeps the
