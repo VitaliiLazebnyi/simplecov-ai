@@ -25,7 +25,10 @@ while IFS=$'\t' read -r id name; do
   log=$(curl --fail --silent --show-error --location \
     --header "Authorization: Bearer ${token}" --header 'Accept: application/vnd.github+json' \
     "${GITHUB_API_URL:-https://api.github.com}/repos/${repository}/actions/jobs/${id}/logs")
-  hits=$(printf '%s\n' "${log}" | warning_lines)
+  hits=$(
+    set -e
+    printf '%s\n' "${log}" | warning_lines
+  )
   if [[ -n "${hits}" ]]; then
     printf '::error::Warnings in the log of job "%s"\n%s\n\n' "${name}" "${hits}"
     status=1

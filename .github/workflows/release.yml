@@ -150,7 +150,7 @@ jobs:
       - name: Validate the tag against version.rb and CHANGELOG.md
         run: |
           tag_name="${GITHUB_REF_NAME}"
-          if ! printf '%s' "${tag_name}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+          if ! grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' <<<"${tag_name}"; then
             echo "::error::Tag '${tag_name}' does not match the required vX.Y.Z format." >&2
             exit 1
           fi
@@ -187,7 +187,8 @@ jobs:
       - name: Verify the built gem is signed
         run: |
           gem_file="simplecov-ai-${VERSION}.gem"
-          if ! gem specification "${gem_file}" cert_chain | grep -q 'BEGIN CERTIFICATE'; then
+          cert_chain="$(gem specification "${gem_file}" cert_chain)"
+          if ! grep -q 'BEGIN CERTIFICATE' <<<"${cert_chain}"; then
             echo "::error::${gem_file} carries no certificate chain." >&2
             exit 1
           fi
