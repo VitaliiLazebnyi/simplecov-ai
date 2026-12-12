@@ -107,7 +107,10 @@ if [[ "${fast}" == false ]]; then
   step bin/check-ruby 3.3.14 'bundle exec rake mutant'
 fi
 
-hits=$(warning_lines <"${log}")
+hits=$(
+  set -e
+  warning_lines <"${log}"
+)
 if [[ -n "${hits}" ]]; then
   printf '\nWarnings in the output:\n%s\n' "${hits}" >&2
   exit 1

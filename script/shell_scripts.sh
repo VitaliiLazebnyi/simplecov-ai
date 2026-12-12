@@ -10,6 +10,9 @@ git ls-files -z | while IFS= read -r -d '' file; do
   case "${file##*/}" in
   *.sh) printf '%s\n' "${file}" ;;
   *.*) ;;
-  *) if head -n 1 -- "${file}" | grep -Eq '^#!.*\b(bash|sh)\b'; then printf '%s\n' "${file}"; fi ;;
+  *)
+    first_line=$(head -n 1 -- "${file}")
+    if grep -Eq '^#!.*\b(bash|sh)\b' <<<"${first_line}"; then printf '%s\n' "${file}"; fi
+    ;;
   esac
 done

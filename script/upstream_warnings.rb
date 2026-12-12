@@ -16,7 +16,7 @@ module UpstreamWarnings
   # The pattern of the first line of a warning `file` (a path below a gems directory, starting
   # with the gem's name and version) emits.
   #
-  # @param file [String] The gem file, e.g. `yard-0.9.45/lib/yard/cli/yardoc.rb`.
+  # @param file [String] The gem file, e.g. `yard-0.9.47/lib/yard/cli/yardoc.rb`.
   # @param message [String] The source of a regular expression matching the message after
   #   `warning: `.
   # @return [Regexp] The pattern.
@@ -27,16 +27,16 @@ module UpstreamWarnings
   # The dropped warnings, each with the gem release that emits it.
   KNOWN = {
     # rubocop-yard parses the YARD tags with YARD, whose types_explainer.rb defines #create_type twice.
-    upstream('yard-0\.9\.46/lib/yard/tags/types_explainer\.rb', 'method redefined; discarding old create_type') =>
-      'yard 0.9.46',
+    upstream('yard-0\.9\.47/lib/yard/tags/types_explainer\.rb', 'method redefined; discarding old create_type') =>
+      'yard 0.9.47',
     # `yardoc` and `yard stats` set the process's default encodings, and YARD's templates add
     # instance variables to Object in many orders.
-    upstream('yard-0\.9\.46/lib/yard/cli/yardoc\.rb', 'setting Encoding\.default_(internal|external)') =>
-      'yard 0.9.46',
-    upstream('yard-0\.9\.46/lib/yard/templates/template\.rb', 'The class Object reached \d+ shape variations, .*') =>
-      'yard 0.9.46',
+    upstream('yard-0\.9\.47/lib/yard/cli/yardoc\.rb', 'setting Encoding\.default_(internal|external)') =>
+      'yard 0.9.47',
+    upstream('yard-0\.9\.47/lib/yard/templates/template\.rb', 'The class Object reached \d+ shape variations, .*') =>
+      'yard 0.9.47',
     # yard-sorbet, loaded as a YARD plugin, requires yard.rb while yard.rb is still loading.
-    %r{warning: loading in progress, circular require considered harmful - \S+/gems/yard-0\.9\.46/lib/yard\.rb\z} =>
+    %r{warning: loading in progress, circular require considered harmful - \S+/gems/yard-0\.9\.47/lib/yard\.rb\z} =>
       'yard-sorbet 0.9.0',
     # `tapioca gem`: Tapioca redefines Kernel#exit and #abort on purpose.
     upstream('tapioca-0\.20\.0/lib/tapioca/runtime/helpers\.rb', 'method redefined; discarding old (exit|abort)') =>
