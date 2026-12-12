@@ -31,7 +31,7 @@ jobs:
       contents: read
     steps:
       - name: Harden the runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c  # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab  # v2.24.0
         with:
           egress-policy: block
           disable-telemetry: true
@@ -48,7 +48,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f  # v1.345.0
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973  # v1.349.0
         with:
           ruby-version: .ruby-version
           bundler-cache: true
@@ -69,7 +69,7 @@ jobs:
       contents: read
     steps:
       - name: Harden the runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c  # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab  # v2.24.0
         with:
           egress-policy: block
           disable-telemetry: true
@@ -101,7 +101,7 @@ jobs:
       contents: read
     steps:
       - name: Harden the runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c  # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab  # v2.24.0
         with:
           egress-policy: block
           disable-telemetry: true
@@ -140,7 +140,7 @@ jobs:
       contents: read
     steps:
       - name: Harden the runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c  # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab  # v2.24.0
         with:
           egress-policy: block
           disable-telemetry: true
@@ -159,7 +159,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f  # v1.345.0
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973  # v1.349.0
         with:
           ruby-version: .ruby-version
           bundler-cache: true
@@ -180,7 +180,7 @@ jobs:
       contents: read
     steps:
       - name: Harden the runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c  # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab  # v2.24.0
         with:
           egress-policy: block
           disable-telemetry: true
@@ -206,8 +206,8 @@ jobs:
             -r .github/python/requirements.txt
       - name: Install Trivy
         env:
-          TRIVY_VERSION: 0.76.2
-          TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+          TRIVY_VERSION: 0.77.0
+          TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
         run: |
           archive="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
           curl --fail --silent --show-error --location --output "${RUNNER_TEMP}/${archive}" \
@@ -232,7 +232,7 @@ jobs:
       contents: read
     steps:
       - name: Harden the runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c  # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab  # v2.24.0
         with:
           egress-policy: block
           disable-sudo: true
@@ -251,7 +251,7 @@ jobs:
           persist-credentials: false
       - name: Scan with the Ruby, secrets, security-audit and GitHub Actions rule packs
         env:
-          SEMGREP_IMAGE: semgrep/semgrep:1.187.0@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062
+          SEMGREP_IMAGE: semgrep/semgrep:1.189.0@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40
         run: >-
           docker run --rm --volume "${PWD}:/src" --workdir /src "${SEMGREP_IMAGE}"
           semgrep scan --config p/ruby --config p/secrets --config p/security-audit
@@ -268,7 +268,7 @@ jobs:
       contents: read
     steps:
       - name: Harden the runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c  # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab  # v2.24.0
         with:
           egress-policy: block
           disable-telemetry: true
